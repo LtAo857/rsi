@@ -1,0 +1,1361 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>全球主要 AI 厂商递归式自我改进（RSI）演进追踪图谱</title>
+  <style>
+    :root {
+      --bg: #f6f7f9;
+      --surface: #ffffff;
+      --surface-alt: #f0f2f6;
+      --border: #dfe3ea;
+      --border-strong: #c5ccd8;
+      --text: #151922;
+      --text-secondary: #4a5568;
+      --text-muted: #6c7789;
+      --accent: #1d4ed8;
+      --accent-soft: #e8effe;
+      --accent-hover: #1e40af;
+      --green: #0f766e;
+      --green-soft: #e6f6f4;
+      --amber: #b45309;
+      --amber-soft: #fef3c7;
+      --purple: #6d28d9;
+      --purple-soft: #f3e8ff;
+      --rose: #be123c;
+      --rose-soft: #ffe4e6;
+      --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+      --shadow-md: 0 6px 20px rgba(15, 23, 42, 0.07);
+      --radius: 12px;
+      --radius-sm: 8px;
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    }
+
+    [data-theme="dark"] {
+      --bg: #0e1117;
+      --surface: #161b22;
+      --surface-alt: #1f2631;
+      --border: #2b3444;
+      --border-strong: #3d485c;
+      --text: #e6edf3;
+      --text-secondary: #b1bac4;
+      --text-muted: #8b949e;
+      --accent: #60a5fa;
+      --accent-soft: rgba(59, 130, 246, 0.16);
+      --accent-hover: #93c5fd;
+      --green: #2dd4bf;
+      --green-soft: rgba(45, 212, 191, 0.14);
+      --amber: #fbbf24;
+      --amber-soft: rgba(251, 191, 36, 0.14);
+      --purple: #c084fc;
+      --purple-soft: rgba(192, 132, 252, 0.15);
+      --rose: #fb7185;
+      --rose-soft: rgba(251, 113, 133, 0.15);
+      --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+      --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.45);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    body {
+      margin: 0;
+      font-family: var(--font-sans);
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .container {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 0 20px;
+    }
+
+    /* Header */
+    .hero {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 28px 0 24px;
+    }
+
+    .hero-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--accent);
+      background: var(--accent-soft);
+      padding: 4px 10px;
+      border-radius: 999px;
+      margin-bottom: 10px;
+    }
+
+    h1 {
+      margin: 0 0 8px;
+      font-size: clamp(22px, 3vw, 30px);
+      line-height: 1.25;
+      letter-spacing: -0.02em;
+    }
+
+    .subtitle {
+      margin: 0;
+      color: var(--text-secondary);
+      font-size: 14.5px;
+      max-width: 780px;
+    }
+
+    .theme-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 14px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+
+    .theme-btn:hover {
+      border-color: var(--border-strong);
+    }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+      margin-top: 20px;
+    }
+
+    .kpi-card {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 12px 14px;
+    }
+
+    .kpi-label {
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-bottom: 4px;
+    }
+
+    .kpi-value {
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--text);
+    }
+
+    .kpi-note {
+      font-size: 12px;
+      color: var(--text-secondary);
+      margin-top: 2px;
+    }
+
+    /* Sticky Filter Bar */
+    .filter-bar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      box-shadow: var(--shadow-sm);
+      padding: 12px 0;
+    }
+
+    .filter-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .filter-row + .filter-row {
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px dashed var(--border);
+    }
+
+    .tabs, .pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
+
+    .tab-btn, .pill-btn, .sort-btn {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text-secondary);
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .tab-btn {
+      border-radius: var(--radius-sm);
+      font-weight: 600;
+    }
+
+    .tab-btn:hover, .pill-btn:hover, .sort-btn:hover {
+      border-color: var(--border-strong);
+      color: var(--text);
+    }
+
+    .tab-btn.active, .pill-btn.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+
+    [data-theme="dark"] .tab-btn.active,
+    [data-theme="dark"] .pill-btn.active {
+      color: #0b1120;
+      font-weight: 600;
+    }
+
+    .search-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex: 1 1 240px;
+      max-width: 340px;
+    }
+
+    .search-input {
+      width: 100%;
+      padding: 7px 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--text);
+      font-size: 13px;
+      outline: none;
+    }
+
+    .search-input:focus {
+      border-color: var(--accent);
+      background: var(--surface);
+    }
+
+    .filter-label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-muted);
+      margin-right: 4px;
+    }
+
+    /* Main Content */
+    main {
+      padding: 24px 0 40px;
+    }
+
+    .status-strip {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 16px;
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+
+    /* Vendor Cards */
+    .vendor-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 18px;
+    }
+
+    .vendor-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px 22px;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .vendor-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 10px;
+    }
+
+    .vendor-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .vendor-name {
+      margin: 0;
+      font-size: 19px;
+      font-weight: 700;
+    }
+
+    .group-badge {
+      font-size: 11.5px;
+      font-weight: 600;
+      padding: 3px 9px;
+      border-radius: 999px;
+    }
+
+    .group-overseas { background: var(--accent-soft); color: var(--accent); }
+    .group-research { background: var(--purple-soft); color: var(--purple); }
+    .group-china { background: var(--green-soft); color: var(--green); }
+    .group-origins { background: var(--amber-soft); color: var(--amber); }
+
+    .vendor-stage {
+      font-size: 12px;
+      color: var(--text-muted);
+      font-family: var(--font-mono);
+      background: var(--surface-alt);
+      padding: 4px 8px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+    }
+
+    .vendor-position {
+      margin: 0 0 16px;
+      padding: 10px 14px;
+      background: var(--surface-alt);
+      border-left: 3px solid var(--accent);
+      border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+      font-size: 13.5px;
+      color: var(--text-secondary);
+    }
+
+    /* Timeline List inside Vendor Card & Global Timeline */
+    .timeline-list {
+      position: relative;
+      padding-left: 20px;
+      border-left: 2px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .timeline-item {
+      position: relative;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 12px 14px;
+    }
+
+    .timeline-item::before {
+      content: "";
+      position: absolute;
+      left: -27px;
+      top: 17px;
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--accent);
+      border: 2px solid var(--surface);
+      box-shadow: 0 0 0 1px var(--border-strong);
+    }
+
+    .item-meta {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 6px;
+    }
+
+    .date-chip {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      padding: 2px 7px;
+      border-radius: 6px;
+    }
+
+    .vendor-mini {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--accent);
+    }
+
+    .item-title {
+      margin: 0 0 6px;
+      font-size: 15px;
+      font-weight: 650;
+      color: var(--text);
+    }
+
+    .item-title-en {
+      font-weight: 500;
+      color: var(--text-secondary);
+      font-size: 13.5px;
+      display: block;
+      margin-top: 2px;
+    }
+
+    .item-desc {
+      margin: 0 0 8px;
+      font-size: 13.5px;
+      color: var(--text-secondary);
+    }
+
+    .quote-box {
+      margin: 8px 0;
+      padding: 8px 12px;
+      border-left: 3px solid var(--border-strong);
+      background: var(--surface);
+      border-radius: 0 6px 6px 0;
+      font-size: 13px;
+      color: var(--text-secondary);
+      font-style: italic;
+    }
+
+    .links-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 8px;
+    }
+
+    .src-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 10px;
+      border-radius: 6px;
+      font-size: 12.5px;
+      font-weight: 500;
+      text-decoration: none;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      transition: transform 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+    }
+
+    .src-link:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+      transform: translateY(-1px);
+    }
+
+    .type-paper { border-color: rgba(29, 78, 216, 0.3); background: var(--accent-soft); color: var(--accent); }
+    .type-essay { border-color: rgba(109, 40, 217, 0.3); background: var(--purple-soft); color: var(--purple); }
+    .type-code { border-color: rgba(15, 118, 110, 0.3); background: var(--green-soft); color: var(--green); }
+    .type-news { border-color: rgba(180, 83, 9, 0.3); background: var(--amber-soft); color: var(--amber); }
+
+    .no-url-note {
+      font-size: 12px;
+      color: var(--text-muted);
+      padding: 4px 8px;
+      background: var(--surface);
+      border: 1px dashed var(--border);
+      border-radius: 6px;
+    }
+
+    /* Table View */
+    .table-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .table-scroll {
+      overflow-x: auto;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13.5px;
+    }
+
+    th, td {
+      padding: 12px 14px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+
+    th {
+      background: var(--surface-alt);
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      color: var(--text-muted);
+      white-space: nowrap;
+    }
+
+    tr:last-child td {
+      border-bottom: none;
+    }
+
+    tr:hover td {
+      background: var(--surface-alt);
+    }
+
+    .empty-state {
+      text-align: center;
+      padding: 48px 20px;
+      background: var(--surface);
+      border: 1px dashed var(--border-strong);
+      border-radius: var(--radius);
+      color: var(--text-muted);
+    }
+
+    /* Industry Summary Callout */
+    .summary-callout {
+      margin-top: 28px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 22px 24px;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .summary-callout h2 {
+      margin: 0 0 12px;
+      font-size: 18px;
+    }
+
+    .tier-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+      margin-top: 14px;
+    }
+
+    .tier-box {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 14px 16px;
+    }
+
+    .tier-box h3 {
+      margin: 0 0 6px;
+      font-size: 14.5px;
+      color: var(--text);
+    }
+
+    .tier-box p, .tier-box ul {
+      margin: 0;
+      font-size: 13px;
+      color: var(--text-secondary);
+    }
+
+    .tier-box ul {
+      padding-left: 18px;
+      margin-top: 6px;
+    }
+
+    footer {
+      padding: 20px 0 36px;
+      font-size: 12.5px;
+      color: var(--text-muted);
+      text-align: center;
+    }
+
+    @media (max-width: 820px) {
+      .kpi-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      .tier-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    @media (max-width: 520px) {
+      .kpi-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="hero">
+    <div class="container">
+      <div class="hero-top">
+        <div>
+          <div class="eyebrow">Recursive Self-Improvement · 截至 2026 年 11 月 30 日</div>
+          <h1>全球主要 AI 厂商递归式自我改进（RSI）演进追踪图谱</h1>
+          <p class="subtitle">
+            从 1965 年“智能爆炸”与 2003 年 Gödel Machine 理论原点出发，按时间线追溯 Google DeepMind、OpenAI、Anthropic、Meta、xAI、Sakana AI、字节跳动 Seed、DeepSeek 与阿里 Qwen 的 RSI 演进动态、关键引述与可核验一手信源/arXiv 论文。
+          </p>
+        </div>
+        <button id="themeToggle" class="theme-btn" type="button" aria-label="切换深浅色主题">
+          <span id="themeIcon">🌙</span>
+          <span id="themeText">深色模式</span>
+        </button>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">追踪主体</div>
+          <div class="kpi-value" id="kpiVendors">9 大厂商/机构 + 理论溯源</div>
+          <div class="kpi-note">覆盖中美日前沿实验室与开源生态</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">收录 arXiv 论文</div>
+          <div class="kpi-value" id="kpiPapers">10 篇</div>
+          <div class="kpi-note">均附可跳转规范摘要链接</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">可跳转一手/权威信源</div>
+          <div class="kpi-value" id="kpiSources">21 条</div>
+          <div class="kpi-note">论文 · 官方长文 · 开源仓库 · 专访报道</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">当前行业水位</div>
+          <div class="kpi-value">Level 1–2 有界 RSI</div>
+          <div class="kpi-note">人类在环研发复利已现，无约束闭环未至</div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <nav class="filter-bar" aria-label="视图与筛选控制">
+    <div class="container">
+      <div class="filter-row">
+        <div class="tabs" role="tablist">
+          <button class="tab-btn active" type="button" data-view="vendors">厂商追溯视图</button>
+          <button class="tab-btn" type="button" data-view="timeline">全局时间轴</button>
+          <button class="tab-btn" type="button" data-view="sources">论文与信源总表</button>
+        </div>
+
+        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+          <button id="sortToggle" class="sort-btn" type="button" style="display:none;">排序：最新优先 ↓</button>
+          <div class="search-wrap">
+            <input id="searchInput" class="search-input" type="search" placeholder="搜索厂商、论文标题、arXiv 编号、关键词…" />
+          </div>
+        </div>
+      </div>
+
+      <div class="filter-row">
+        <div class="pills" id="groupPills">
+          <span class="filter-label">阵营：</span>
+          <button class="pill-btn active" type="button" data-group="all">全部</button>
+          <button class="pill-btn" type="button" data-group="overseas">海外前沿大厂</button>
+          <button class="pill-btn" type="button" data-group="research">专攻自进化机构</button>
+          <button class="pill-btn" type="button" data-group="china">中国厂商</button>
+          <button class="pill-btn" type="button" data-group="origins">理论溯源</button>
+        </div>
+
+        <div class="pills" id="typePills">
+          <span class="filter-label">信源：</span>
+          <button class="pill-btn active" type="button" data-type="all">全部类型</button>
+          <button class="pill-btn" type="button" data-type="paper">📄 论文 (arXiv)</button>
+          <button class="pill-btn" type="button" data-type="essay">📝 官方长文</button>
+          <button class="pill-btn" type="button" data-type="code">💻 开源代码/项目</button>
+          <button class="pill-btn" type="button" data-type="news">📰 专访/动态</button>
+        </div>
+      </div>
+    </div>
+  </nav>
+
+  <main class="container">
+    <div class="status-strip">
+      <span id="resultCount">正在加载数据…</span>
+      <span>提示：所有外链均在新标签页打开，仅收录已核验的规范链接（Canonical URLs）。</span>
+    </div>
+
+    <div id="contentRoot"></div>
+
+    <section class="summary-callout" aria-labelledby="summaryTitle">
+      <h2 id="summaryTitle">行业阶段与共性瓶颈：有界人类在环 RSI vs. 无约束自主闭环</h2>
+      <p style="margin:0; font-size:13.5px; color:var(--text-secondary);">
+        综合 2026 年 9–11 月各前沿实验室密集发声与最新公开论文，行业对 RSI 的真实进展已形成清晰分层：真正的门槛不再是“能否生成更多修改建议”，而是<strong>不可被刷分的验证器（Verifier）、防止性能退化与死代码膨胀的回滚约束，以及防失控的安全评估</strong>。
+      </p>
+      <div class="tier-grid">
+        <div class="tier-box">
+          <h3>Level 1–2：有界人类在环 RSI（当前现实）</h3>
+          <p>AI 接管大部分代码编写、实验运行、数据合成与 Harness 脚手架优化，并已产生约 2× 的研发复利速度：</p>
+          <ul>
+            <li>Google DeepMind 归功于 RSI 加速 Gemini 4（Argon / Carbon / Hydrogen / Neon）迭代，同时强调绝不放弃人类监督。</li>
+            <li>Anthropic 披露 80%+ 合并代码由 Claude 生成/辅助、主导超 1/4 研发流程；OpenAI 达成 Automated Research Intern。</li>
+            <li>Sakana AI（MASS）、阿里 Qwen（SkillDuet）、DeepSeek（<code>dsh</code>）在受控沙箱与蒸馏/技能库闭环内实现稳定增益。</li>
+          </ul>
+        </div>
+        <div class="tier-box">
+          <h3>Level 3–4：无约束全自动 RSI（尚未跨越的地平线）</h3>
+          <p>由 AI 完全自主设定科研方向、编写并训练更强下一代、且无需人类把关的闭环仍面临显著技术与安全壁垒：</p>
+          <ul>
+            <li>字节跳动 Seed（Aspire / S³Gym / HarnessDev）实证指出：脱离人类“黄金验证器”后易出现自评失真、留出集退化与死代码堆积。</li>
+            <li>OpenAI《An Alien Mind》、Anthropic《We Must Pace the Frontier》与 Meta MSL（Alexandr Wang）均预警对齐与监控尚未匹配无约束自改进。</li>
+            <li>OpenAI 将全自动 AI 研究员（Automated AI Researcher）目标定在 2028 年 3 月。</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container">
+      文档路径：<code>docs/rsi_vendors_timeline.html</code> · 数据统计截至 2026-11-30 · 纯原生零外部依赖单页 HTML
+    </div>
+  </footer>
+
+  <script>
+    const RSI_DATA = [
+      {
+        id: "origins",
+        name: "理论溯源（Foundational Origins）",
+        group: "origins",
+        groupLabel: "理论溯源",
+        stage: "1965–2003 · 理论地基",
+        position: "定义“智能爆炸（Intelligence Explosion）”与可证明最优自修改机器（Gödel Machine）的形式化框架，为后续 LLM 与 Agent 自进化研究奠定概念原点。",
+        events: [
+          {
+            date: "1965",
+            sortKey: "1965-01-01",
+            title: "提出“智能爆炸”与递归自我改进原始构想",
+            titleEn: "I. J. Good — Speculations Concerning the First Ultraintelligent Machine (Advances in Computers, Vol. 6)",
+            desc: "英国统计学家 I. J. Good 首次系统阐述：一旦出现能设计出更优机器的“超智能机器”，就会引发正反馈式的“智能爆炸”，将人类智能远远甩在身后。",
+            quote: null,
+            links: [],
+            note: "经典文献引注（1965 论文集，无官方 arXiv 链接）",
+            types: ["paper"]
+          },
+          {
+            date: "2003-09",
+            sortKey: "2003-09-12",
+            title: "哥德尔机：形式化自指与可证明最优自修改框架",
+            titleEn: "Jürgen Schmidhuber — Gödel Machines: Self-Referential Universal Problem Solvers Making Provably Optimal Self-Improvements",
+            desc: "提出首个通用、自指的自我改进问题求解器数学模型：机器在证明某个对自身（包括证明搜索器本身）的改写能提升预期效用后，才执行自我重写。该思想直接启发了 Sakana AI 2025 年的 Darwin Gödel Machine。",
+            quote: null,
+            links: [
+              { label: "arXiv:cs/0309048", url: "https://arxiv.org/abs/cs/0309048", type: "paper" }
+            ],
+            types: ["paper"]
+          }
+        ]
+      },
+      {
+        id: "deepmind",
+        name: "Google DeepMind",
+        group: "overseas",
+        groupLabel: "海外前沿大厂",
+        stage: "Level 1–2 · 全栈闭环 + 人类监督",
+        position: "依托自研 TPU、数据中心与大模型全栈整合，公开将近期 Gemini 4 高频发布与能力跃升归功于 RSI 进展，同时明确划定“绝不完全放弃人类监督”红线。",
+        events: [
+          {
+            date: "2025-06-16",
+            sortKey: "2025-06-16",
+            title: "发布 AlphaEvolve：面向科学发现与底层算法优化的进化式编码智能体",
+            titleEn: "AlphaEvolve: A coding agent for scientific and algorithmic discovery",
+            desc: "将 Gemini 大模型的创造力与自动化评估器、进化搜索相结合，在矩阵乘法（突破 Strassen 以来部分维度的记录）及 Google 数据中心调度、芯片与训练 Kernel 优化中直接生成可验证的高效算法。",
+            quote: null,
+            links: [
+              { label: "arXiv:2506.13131", url: "https://arxiv.org/abs/2506.13131", type: "paper" }
+            ],
+            types: ["paper"]
+          },
+          {
+            date: "2026-11-29",
+            sortKey: "2026-11-29",
+            title: "负责人 Koray Kavukcuoglu FT 专访：确认 RSI 推动近期能力跃升与 Neon 爆发",
+            titleEn: "Google DeepMind chief says recent leap in AI capabilities is from self-improvement (Financial Times)",
+            desc: "2026 年 8 月接掌 DeepMind 的 Koray Kavukcuoglu 在《金融时报》专访中，将近期能力跃升及 Gemini 4 系列（Argon、Carbon、Hydrogen、Neon）的高速发布节奏归因于 RSI 进展；指出中端模型 Neon 命中性价比“甜点位”，在 Antigravity 编程工具与 Gemini 应用均创下单日使用量新高，并重申前沿竞争是“priority zero”、AGI 仍是“north star”。",
+            quote: "“Kavukcuoglu attributed DeepMind’s recent leap in capability and faster ‘cadence’ of model releases to advancements in recursive self-improvement... However, he stressed Google would never completely relinquish human oversight, wary of losing control of a rogue superintelligence.”",
+            links: [
+              { label: "Financial Times 原文", url: "https://www.ft.com/content/f39caa56-dcac-4a01-83d2-64979e5709b1", type: "news" },
+              { label: "IT之家中文报道", url: "https://www.ithome.com/1/034/132.htm", type: "news" },
+              { label: "AIHOT 摘要页", url: "https://aihot.news/items/iuerqyvpt6ppx84baj233q4u6", type: "news" }
+            ],
+            types: ["news"]
+          }
+        ]
+      },
+      {
+        id: "openai",
+        name: "OpenAI",
+        group: "overseas",
+        groupLabel: "海外前沿大厂",
+        stage: "Level 2 · 自动化研究实习生里程碑",
+        position: "制定清晰的内部研发自动化时间表（2026.09 达成自动研究实习生，目标 2028.03 实现全自动 AI 研究员），同时由首席科学家公开预警对齐与监控尚未完全匹配无上限加速。",
+        events: [
+          {
+            date: "2026-09-06",
+            sortKey: "2026-09-06",
+            title: "首席科学家 Jakub Pachocki 发表官方长文《An Alien Mind》",
+            titleEn: "An Alien Mind (OpenAI Index)",
+            desc: "指出当代前沿 AI“更像是生长出来而非人工设计出来的”，AI 系统正日益深入地参与驱动自身的研发与演进；坦言目前没有任何实验室已彻底解决对齐与监控难题以支撑无上限全力加速，呼吁建立共享安全阈值与必要时的主动降速机制。",
+            quote: null,
+            links: [
+              { label: "OpenAI 官方长文", url: "https://openai.com/index/an-alien-mind/", type: "essay" }
+            ],
+            types: ["essay"]
+          },
+          {
+            date: "2026-09",
+            sortKey: "2026-09-20",
+            title: "达成 Automated Research Intern 内部里程碑，锚定 2028 年全自动研究员",
+            titleEn: "Automated Research Intern Milestone & March 2028 Automated AI Researcher Target",
+            desc: "OpenAI 披露其内部编码与推理智能体已能独立完成明确界定的多日研究与工程任务——在部分预训练与后训练工作流中，Agent 工作日总量已超过人类研究员的 3 倍以上；下一阶段目标定于 2028 年 3 月实现全自动 AI 研究员（Automated AI Researcher）。",
+            quote: null,
+            links: [
+              { label: "OpenAI 官方背景长文（An Alien Mind）", url: "https://openai.com/index/an-alien-mind/", type: "essay" }
+            ],
+            types: ["news", "essay"]
+          }
+        ]
+      },
+      {
+        id: "anthropic",
+        name: "Anthropic",
+        group: "overseas",
+        groupLabel: "海外前沿大厂",
+        stage: "Level 2 · 内部研发高度自动化 + Pacing 控速",
+        position: "最透明地披露内部 AI 辅助研发量化指标，但明确区分“任务自动化”与“无约束 RSI”，主张通过嵌入式第三方评估员与国际协调为前沿演进“控速（Pacing）”。",
+        events: [
+          {
+            date: "2026-09",
+            sortKey: "2026-09-12",
+            title: "CEO Dario Amodei 发表长文《We Must Pace the Frontier》",
+            titleEn: "Dario Amodei — We Must Pace the Frontier",
+            desc: "响应前沿安全拐点，提出“控速而非一刀切暂停（Pacing vs. Pausing）”三步框架：在前沿实验室内部常驻独立第三方评估员、推进民主国家协调以及最终纳入更广泛全球治理框架；严厉反驳将自由意志交予超级智能的宿命论，强调需对无约束 RSI 保持可控边界。",
+            quote: null,
+            links: [
+              { label: "Dario Amodei 官方长文", url: "https://darioamodei.com/post/we-must-pace-the-frontier", type: "essay" }
+            ],
+            types: ["essay"]
+          },
+          {
+            date: "2026-09 – 2026-11",
+            sortKey: "2026-11-10",
+            title: "披露内部 AI 研发闭环量化指标：80%+ 生产代码由 Claude 参与生成",
+            titleEn: "Internal AI R&D Automation Metrics & ~2× Iteration Speedup",
+            desc: "公开追踪框架显示：合入 Anthropic 生产代码库的代码中有超过 80% 由 Claude 生成或深度辅助，Claude 已主导超过 1/4 的内部 AI 研发工作流，工程师季度代码产出达历史基线的数倍；METR 等第三方评估估算其模型迭代速度约翻倍，主要瓶颈已转向评估、安全审查与对齐验证。",
+            quote: null,
+            links: [
+              { label: "参阅 Dario Amodei 官方治理框架", url: "https://darioamodei.com/post/we-must-pace-the-frontier", type: "essay" }
+            ],
+            types: ["news"]
+          }
+        ]
+      },
+      {
+        id: "meta",
+        name: "Meta (FAIR & Superintelligence Labs)",
+        group: "overseas",
+        groupLabel: "海外前沿大厂",
+        stage: "开源自奖励先驱 → 警惕无约束 RSI",
+        position: "早期在 FAIR 提出经典的“自我奖励语言模型（Self-Rewarding）”微调范式；2026 年底由 Meta Superintelligence Labs 掌门 Alexandr Wang 公开对无约束 RSI 失控风险发出强预警。",
+        events: [
+          {
+            date: "2024-01-18 (2025-03 修订)",
+            sortKey: "2024-01-18",
+            title: "提出 Self-Rewarding Language Models（ICML 2024）",
+            titleEn: "Self-Rewarding Language Models",
+            desc: "打破传统 RLHF 奖励模型冻结的上限：让语言模型本身作为 LLM-as-a-Judge 为自己生成的候选回复打分，再通过迭代 DPO 同时提升指令遵循能力与自我评判（奖励建模）能力，成为大模型自进化训练的经典基石之一。",
+            quote: null,
+            links: [
+              { label: "arXiv:2401.10020", url: "https://arxiv.org/abs/2401.10020", type: "paper" }
+            ],
+            types: ["paper"]
+          },
+          {
+            date: "2026-11",
+            sortKey: "2026-11-18",
+            title: "Alexandr Wang 发表《Superintelligence is Arriving》，警示无约束 RSI",
+            titleEn: "Meta Chief AI Officer Alexandr Wang — “Superintelligence is Arriving”",
+            desc: "受 AI 辅助攻克复杂数学难题等信号触动，Meta 首席 AI 官兼 Superintelligence Labs（MSL）负责人 Alexandr Wang 指出 AI 正迅速逼近完全自动化 AI 研发的能力临界点，呼吁行业拒绝被动宿命论，将安全、对齐与控制放在首位。",
+            quote: "“It is hard to imagine a world where humanity can maintain control over fully unconstrained recursive self-improvement.”",
+            links: [],
+            note: "2026 年 11 月 X 平台公开文章（《Fortune》等媒体跟进报道，未附单一永久官方博客链接）",
+            types: ["news"]
+          }
+        ]
+      },
+      {
+        id: "xai",
+        name: "xAI",
+        group: "overseas",
+        groupLabel: "海外前沿大厂",
+        stage: "算力密集迭代 + 编程智能体闭环",
+        position: "依托超大规模算力集群与 Grok 4/5、Grok Build、Grok Bot 等长程 RL 编程智能体推进高速迭代，Elon Musk 公开宣称 AI 已进入递归自我改进阶段。",
+        events: [
+          {
+            date: "2026 全年",
+            sortKey: "2026-10-25",
+            title: "Musk 宣称进入 RSI 阶段，扩展 Grok Build / Grok Bot 长程闭环与多模型路由",
+            titleEn: "xAI Grok Scaling, Agentic Coding Loops & Autonomous R&D Scrutiny",
+            desc: "Elon Musk 在公开峰会表示新一代 AI 模型正越来越深地由上一代模型辅助训练与优化，“人类在环”工程瓶颈持续压缩；xAI 通过多模型编排路由与 Grok Build / Grok Bot 强化软件工程与自验证能力，同时在 2026 年下半年面临外部安全组织针对“自主 AI 研发下一代强模型”的法律监管诉讼压力。",
+            quote: null,
+            links: [],
+            note: "公开峰会发言及行业/法律动向综合（xAI 暂未就此发布专门的 arXiv RSI 论文）",
+            types: ["news"]
+          }
+        ]
+      },
+      {
+        id: "sakana",
+        name: "Sakana AI（RSI Lab）",
+        group: "research",
+        groupLabel: "专攻自进化机构",
+        stage: "开放式进化 & 群体自监督 RSI 标杆",
+        position: "专门设立 RSI Lab（David Ha、Jürgen Schmidhuber），系统性地将自我改进从单点任务推进到开放式科学发现、自修改代码归档库与多智能体权重回流蒸馏。",
+        events: [
+          {
+            date: "2024-08-12",
+            sortKey: "2024-08-12",
+            title: "发布 The AI Scientist：端到端自动化科研闭环",
+            titleEn: "The AI Scientist: Towards Fully Automated Open-Ended Scientific Discovery",
+            desc: "打通提出研究设想、编写实验代码、执行评测、撰写论文到模拟同行评审的完整科学发现流水线，展示了基础模型自动推进科研循环的雏形。",
+            quote: null,
+            links: [
+              { label: "arXiv:2408.06292", url: "https://arxiv.org/abs/2408.06292", type: "paper" }
+            ],
+            types: ["paper"]
+          },
+          {
+            date: "2025-05-28 (2026-03 修订)",
+            sortKey: "2025-05-28",
+            title: "发布 Darwin Gödel Machine（DGM）：可自我改写代码的开放式进化智能体",
+            titleEn: "Darwin Godel Machine: Open-Ended Evolution of Self-Improving Agents",
+            desc: "将哥德尔机思想落地为可实证的达尔文式进化档案库：智能体迭代修改自身的 Python 代码库以提升工具使用与编辑能力，并通过 SWE-bench 等真实编程基准验证进化有效性。",
+            quote: null,
+            links: [
+              { label: "arXiv:2505.22954", url: "https://arxiv.org/abs/2505.22954", type: "paper" },
+              { label: "Sakana 官方博客", url: "https://sakana.ai/dgm/", type: "essay" },
+              { label: "GitHub 开源代码", url: "https://github.com/jennyzzt/dgm", type: "code" }
+            ],
+            types: ["paper", "essay", "code"]
+          },
+          {
+            date: "2026-10-08 / 10-12",
+            sortKey: "2026-10-12",
+            title: "联合 UC Berkeley 发布 MASS：多智能体自监督递归自我改进",
+            titleEn: "Recursive Self-Improvement through Multi-Agent Self-Supervision (MASS)",
+            desc: "针对开放式任务缺乏绝对裁判的难题，让单一基座模型分饰虚拟子智能体团队、受契约约束的工作流进化优化器与 Bradley-Terry 裁判，并将优胜的多智能体轨迹通过 LoRA 蒸馏回基座权重；两轮迭代在开放研究基准上实现 1.2×–1.6× 的单位 token 性能提升，且同时泛化增强了优化器与裁判角色。",
+            quote: null,
+            links: [
+              { label: "arXiv:2610.12176", url: "https://arxiv.org/abs/2610.12176", type: "paper" },
+              { label: "Sakana 官方博客", url: "https://sakana.ai/mass/", type: "essay" },
+              { label: "GitHub 开源代码", url: "https://github.com/SakanaAI/mass", type: "code" }
+            ],
+            types: ["paper", "essay", "code"]
+          }
+        ]
+      },
+      {
+        id: "bytedance",
+        name: "字节跳动 Seed",
+        group: "china",
+        groupLabel: "中国厂商",
+        stage: "诊断闭环瓶颈 · 三大评测基准",
+        position: "直面现有 RSI 过度依赖外部人工“黄金验证器”的半闭环局限，联合 SUTD 与 M-A-P 提出 Self-Developing Agents 三部曲基准，系统揭示自进化失稳边界。",
+        events: [
+          {
+            date: "2026-08-31",
+            sortKey: "2026-08-31",
+            title: "发布 S³Gym 与 Aspire：分别评测自测自判闭环与模糊目标自主成形",
+            titleEn: "S3Gym: Can LLMs Turn Self-Testing and Self-Judging into Self-Improvement? / Aspire: Can Models Self-Evolve from Vague Goals?",
+            desc: "在《Self-Developing Agents — From Half-Loop to Closed-Loop RSI》项目框架下：Aspire 考察模型能否将“提升推理”等模糊目标拆解为可执行学习路径；S³Gym 检验智能体在可执行验证条件下能否靠自测自判把试错经验转化为可迁移能力。",
+            quote: null,
+            links: [
+              { label: "Project 主页", url: "https://self-developing-agents.github.io/", type: "code" },
+              { label: "S3Gym arXiv:2608.31100", url: "https://arxiv.org/abs/2608.31100", type: "paper" },
+              { label: "Aspire arXiv:2608.31111", url: "https://arxiv.org/abs/2608.31111", type: "paper" }
+            ],
+            types: ["paper", "code"]
+          },
+          {
+            date: "2026-09-01",
+            sortKey: "2026-09-01",
+            title: "发布 HarnessDev：检验大模型能否自主构建并持续演化自身的 Agent Harness",
+            titleEn: "HarnessDev: Can LLMs Create and Evolve Their Own Agent Harness?",
+            desc: "把评测对象从静态回答转向可运行的智能体执行脚手架（工具注册、控制流与运行循环）。实验实证发现：无强约束的自演化极易产生死代码堆积、留出集泛化退化与自选指标不可靠（Verifier Drift）问题，证明闭环 RSI 的首要瓶颈在于验证机制。",
+            quote: null,
+            links: [
+              { label: "HarnessDev arXiv:2609.01437", url: "https://arxiv.org/abs/2609.01437", type: "paper" },
+              { label: "Project 主页", url: "https://self-developing-agents.github.io/", type: "code" }
+            ],
+            types: ["paper", "code"]
+          }
+        ]
+      },
+      {
+        id: "deepseek",
+        name: "DeepSeek",
+        group: "china",
+        groupLabel: "中国厂商",
+        stage: "工程底座 · 模块化 Harness 协同演化",
+        position: "从推理自进化与运行时工程底座双向切入，开源基于 Cordis 微内核的 DeepSeek Harness（dsh），将模型与执行循环解耦，为 Harness 级自我改进提供可插拔基础设施。",
+        events: [
+          {
+            date: "2026",
+            sortKey: "2026-08-15",
+            title: "开源 DeepSeek Harness（dsh）：插件化智能体运行时与协同演化底座",
+            titleEn: "DeepSeek Harness (dsh) — Cordis “Everything-is-a-Plugin” Agent Runtime",
+            desc: "采用 MIT 协议开源的模块化 Agent 运行时框架，基于 Cordis “万物皆插件”微内核架构，将底层大模型与工具注册、文件/终端沙箱、会话日志及控制循环解耦，支持在运行时动态热替换组件，使智能体改写自身执行逻辑与外围脚手架的工程闭环成为可能。",
+            quote: null,
+            links: [
+              { label: "GitHub: deepseek-ai/deepseek-harness", url: "https://github.com/deepseek-ai/deepseek-harness", type: "code" }
+            ],
+            types: ["code"]
+          }
+        ]
+      },
+      {
+        id: "qwen",
+        name: "阿里 Qwen",
+        group: "china",
+        groupLabel: "中国厂商",
+        stage: "权重 + 外置技能库双轨协同演化",
+        position: "开源模型权重广泛担任学界与 Sakana AI RSI 实验底座的同时，Qwen 团队自身聚焦“模型参数更新 × 动态文本技能库”的双轨协同演化。",
+        events: [
+          {
+            date: "2026-11-09 (v2: 11-12)",
+            sortKey: "2026-11-09",
+            title: "发布 SkillDuet：基于响应反馈的模型与技能库协同演化框架",
+            titleEn: "SkillDuet: Co-Evolving Models and Skills through Response Feedback",
+            desc: "针对静态 Prompt/技能库随模型权重更新迅速过时的痛点，SkillDuet 在 on-policy 采样中提取局部纠正性“局部技能”，通过 On-Policy Distillation（OPD）将技能内化回模型参数，并依据技能对模型响应的改变力度（Strength）筛选沉淀为持久化“全局技能库”，实现权重与外部技能的双螺旋自进化。",
+            quote: null,
+            links: [
+              { label: "arXiv:2611.12109", url: "https://arxiv.org/abs/2611.12109", type: "paper" }
+            ],
+            types: ["paper"]
+          }
+        ]
+      }
+    ];
+
+    const state = {
+      view: "vendors",
+      group: "all",
+      type: "all",
+      search: "",
+      sortDesc: true
+    };
+
+    const TYPE_META = {
+      paper: { icon: "📄", label: "论文", cls: "type-paper" },
+      essay: { icon: "📝", label: "官方长文", cls: "type-essay" },
+      code:  { icon: "💻", label: "代码/项目", cls: "type-code" },
+      news:  { icon: "📰", label: "报道/动态", cls: "type-news" }
+    };
+
+    const GROUP_CLASS = {
+      overseas: "group-overseas",
+      research: "group-research",
+      china: "group-china",
+      origins: "group-origins"
+    };
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function matchesSearch(vendor, ev, q) {
+      if (!q) return true;
+      const haystack = [
+        vendor.name,
+        vendor.groupLabel,
+        vendor.position,
+        ev.date,
+        ev.title,
+        ev.titleEn,
+        ev.desc,
+        ev.quote || "",
+        ev.note || "",
+        ...ev.links.map(l => `${l.label} ${l.url}`)
+      ].join(" ").toLowerCase();
+      return haystack.includes(q);
+    }
+
+    function matchesType(ev, typeFilter) {
+      if (typeFilter === "all") return true;
+      if (ev.links.some(l => l.type === typeFilter)) return true;
+      return Array.isArray(ev.types) && ev.types.includes(typeFilter);
+    }
+
+    function getFilteredData() {
+      const q = state.search.trim().toLowerCase();
+      const filteredVendors = [];
+      let totalEvents = 0;
+
+      for (const vendor of RSI_DATA) {
+        if (state.group !== "all" && vendor.group !== state.group) continue;
+        const events = vendor.events.filter(ev => matchesType(ev, state.type) && matchesSearch(vendor, ev, q));
+        if (events.length > 0) {
+          filteredVendors.push({ ...vendor, events });
+          totalEvents += events.length;
+        }
+      }
+      return { filteredVendors, totalEvents };
+    }
+
+    function renderLinksHtml(ev) {
+      const linkParts = ev.links.map(l => {
+        const meta = TYPE_META[l.type] || TYPE_META.news;
+        return `<a class="src-link ${meta.cls}" href="${escapeHtml(l.url)}" target="_blank" rel="noopener noreferrer">${meta.icon} ${escapeHtml(l.label)} ↗</a>`;
+      });
+      if (ev.note) {
+        linkParts.push(`<span class="no-url-note">${escapeHtml(ev.note)}</span>`);
+      }
+      return linkParts.length ? `<div class="links-row">${linkParts.join("")}</div>` : "";
+    }
+
+    function renderEventCard(ev, vendorName) {
+      return `
+        <article class="timeline-item">
+          <div class="item-meta">
+            <span class="date-chip">${escapeHtml(ev.date)}</span>
+            ${vendorName ? `<span class="vendor-mini">${escapeHtml(vendorName)}</span>` : ""}
+          </div>
+          <h3 class="item-title">
+            ${escapeHtml(ev.title)}
+            ${ev.titleEn ? `<span class="item-title-en">${escapeHtml(ev.titleEn)}</span>` : ""}
+          </h3>
+          <p class="item-desc">${escapeHtml(ev.desc)}</p>
+          ${ev.quote ? `<blockquote class="quote-box">${escapeHtml(ev.quote)}</blockquote>` : ""}
+          ${renderLinksHtml(ev)}
+        </article>
+      `;
+    }
+
+    function renderVendorsView(filteredVendors) {
+      if (!filteredVendors.length) {
+        return `<div class="empty-state">未找到符合当前筛选条件的主体或动态，请尝试清除搜索词或切换筛选标签。</div>`;
+      }
+      return `<div class="vendor-grid">${filteredVendors.map(v => `
+        <section class="vendor-card" id="vendor-${escapeHtml(v.id)}">
+          <div class="vendor-head">
+            <div class="vendor-title-wrap">
+              <h2 class="vendor-name">${escapeHtml(v.name)}</h2>
+              <span class="group-badge ${GROUP_CLASS[v.group] || ""}">${escapeHtml(v.groupLabel)}</span>
+            </div>
+            <span class="vendor-stage">${escapeHtml(v.stage)}</span>
+          </div>
+          <p class="vendor-position">${escapeHtml(v.position)}</p>
+          <div class="timeline-list">
+            ${v.events.map(ev => renderEventCard(ev, null)).join("")}
+          </div>
+        </section>
+      `).join("")}</div>`;
+    }
+
+    function renderTimelineView(filteredVendors) {
+      const flat = [];
+      for (const v of filteredVendors) {
+        for (const ev of v.events) {
+          flat.push({ ...ev, vendorName: v.name, groupLabel: v.groupLabel });
+        }
+      }
+      if (!flat.length) {
+        return `<div class="empty-state">没有匹配当前筛选条件的时间线事件。</div>`;
+      }
+      flat.sort((a, b) => state.sortDesc
+        ? b.sortKey.localeCompare(a.sortKey)
+        : a.sortKey.localeCompare(b.sortKey)
+      );
+      return `<div class="vendor-card"><div class="timeline-list">${
+        flat.map(ev => renderEventCard(ev, `${ev.vendorName} · ${ev.groupLabel}`)).join("")
+      }</div></div>`;
+    }
+
+    function renderSourcesView(filteredVendors) {
+      const rows = [];
+      for (const v of filteredVendors) {
+        for (const ev of v.events) {
+          for (const l of ev.links) {
+            if (state.type !== "all" && l.type !== state.type) continue;
+            rows.push({
+              date: ev.date,
+              sortKey: ev.sortKey,
+              vendor: v.name,
+              title: ev.titleEn || ev.title,
+              link: l
+            });
+          }
+        }
+      }
+      if (!rows.length) {
+        return `<div class="empty-state">当前筛选条件下没有对应的可跳转链接。</div>`;
+      }
+      rows.sort((a, b) => state.sortDesc
+        ? b.sortKey.localeCompare(a.sortKey)
+        : a.sortKey.localeCompare(b.sortKey)
+      );
+      return `
+        <div class="table-card">
+          <div class="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>时间</th>
+                  <th>厂商 / 机构</th>
+                  <th>类型</th>
+                  <th>关联条目</th>
+                  <th>可跳转信源</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${rows.map(r => {
+                  const meta = TYPE_META[r.link.type] || TYPE_META.news;
+                  return `
+                    <tr>
+                      <td><span class="date-chip">${escapeHtml(r.date)}</span></td>
+                      <td><strong>${escapeHtml(r.vendor)}</strong></td>
+                      <td><span class="src-link ${meta.cls}" style="pointer-events:none;">${meta.icon} ${meta.label}</span></td>
+                      <td>${escapeHtml(r.title)}</td>
+                      <td><a class="src-link" href="${escapeHtml(r.link.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(r.link.label)} ↗</a></td>
+                    </tr>
+                  `;
+                }).join("")}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+    }
+
+    function render() {
+      const { filteredVendors, totalEvents } = getFilteredData();
+      const root = document.getElementById("contentRoot");
+      const sortBtn = document.getElementById("sortToggle");
+      sortBtn.style.display = state.view === "vendors" ? "none" : "inline-flex";
+      sortBtn.textContent = state.sortDesc ? "排序：最新优先 ↓" : "排序：最早优先 ↑";
+
+      document.getElementById("resultCount").textContent =
+        `当前显示 ${filteredVendors.length} 个主体 · ${totalEvents} 条演进节点`;
+
+      if (state.view === "vendors") {
+        root.innerHTML = renderVendorsView(filteredVendors);
+      } else if (state.view === "timeline") {
+        root.innerHTML = renderTimelineView(filteredVendors);
+      } else {
+        root.innerHTML = renderSourcesView(filteredVendors);
+      }
+    }
+
+    // Initialize KPIs dynamically from verified dataset
+    (function initKPIs() {
+      const uniqueUrls = new Set();
+      let arxivCount = 0;
+      for (const v of RSI_DATA) {
+        for (const ev of v.events) {
+          for (const l of ev.links) {
+            if (!uniqueUrls.has(l.url)) {
+              uniqueUrls.add(l.url);
+              if (l.url.includes("arxiv.org/abs/")) arxivCount++;
+            }
+          }
+        }
+      }
+      document.getElementById("kpiPapers").textContent = `${arxivCount} 篇`;
+      document.getElementById("kpiSources").textContent = `${uniqueUrls.size} 条`;
+    })();
+
+    // Event bindings
+    document.querySelectorAll(".tab-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        state.view = btn.dataset.view;
+        render();
+      });
+    });
+
+    document.querySelectorAll("#groupPills .pill-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#groupPills .pill-btn").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        state.group = btn.dataset.group;
+        render();
+      });
+    });
+
+    document.querySelectorAll("#typePills .pill-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#typePills .pill-btn").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        state.type = btn.dataset.type;
+        render();
+      });
+    });
+
+    document.getElementById("searchInput").addEventListener("input", e => {
+      state.search = e.target.value;
+      render();
+    });
+
+    document.getElementById("sortToggle").addEventListener("click", () => {
+      state.sortDesc = !state.sortDesc;
+      render();
+    });
+
+    // Theme toggle with localStorage
+    (function initTheme() {
+      const saved = localStorage.getItem("rsi_timeline_theme");
+      const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+      const initial = saved || (prefersDark ? "dark" : "light");
+      applyTheme(initial);
+
+      document.getElementById("themeToggle").addEventListener("click", () => {
+        const next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+        applyTheme(next);
+        localStorage.setItem("rsi_timeline_theme", next);
+      });
+
+      function applyTheme(theme) {
+        if (theme === "dark") {
+          document.documentElement.setAttribute("data-theme", "dark");
+          document.getElementById("themeIcon").textContent = "☀️";
+          document.getElementById("themeText").textContent = "浅色模式";
+        } else {
+          document.documentElement.removeAttribute("data-theme");
+          document.getElementById("themeIcon").textContent = "🌙";
+          document.getElementById("themeText").textContent = "深色模式";
+        }
+      }
+    })();
+
+    render();
+  </script>
+</body>
+</html>

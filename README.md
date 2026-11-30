@@ -336,6 +336,17 @@ python3 -m kernel --state .rsi-sandbox init --host-sandbox macos
 - [DataDesk hard 与 pagination_extended 真实模型基线评测](docs/experiments/2026-11-25-live-eval.md)
 - [Qwen3.6 真实模型基线评测（hard 与 pagination_extended）](docs/experiments/2026-11-27-qwen-live.md)
 
+## 行业与研究时间线
+
+项目附带两份独立的交互式 HTML 时间线，梳理递归自我改进（RSI）的学术脉络、主要 AI 厂商进展与治理动态：
+
+| 页面 | 文件 | 内容说明 |
+|---|---|---|
+| RSI 厂商动态追溯 | [docs/rsi_timeline.html](docs/rsi_timeline.html) | 交互式时间线，涵盖奠基学术、OpenAI、Anthropic、Google DeepMind、Meta、Sakana AI、中国厂商、初创公司、独立评估与政策监管，支持按厂商/类型/关键词及论文链接筛选 |
+| 全球主要 AI 厂商 RSI 演进追踪图谱 | [docs/rsi_vendors_timeline.html](docs/rsi_vendors_timeline.html) | 全球主要 AI 厂商 RSI 演进追踪与对比图谱，适合系统浏览各机构路线与节点 |
+
+本地浏览器直接打开即可交互浏览（macOS 可执行 `open docs/rsi_timeline.html`、`open docs/rsi_vendors_timeline.html`，或运行 `python3 -m http.server` 后访问 `docs/` 目录）。
+
 ## 开发与测试
 
 ```bash

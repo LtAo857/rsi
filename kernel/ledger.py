@@ -1,6 +1,7 @@
 """Budget accounting and usage ledger enforcement for external model/coder calls."""
 
 import json
+import time
 from .store import atomic_json
 
 
@@ -59,3 +60,24 @@ def check_post_call_limits(usage, trace, settings):
         raise RuntimeError('reported call token limit exceeded')
     if settings.max_call_tokens is not None and trace['tokens'] is None:
         raise RuntimeError('usage missing for configured call token limit')
+
+
+def acknowledge_unknown_usage(usage_path, reason='manual_recovery'):
+    """Explicitly acknowledge unknown token/cost placeholders so budgeted states can resume."""
+    usage = read_usage(usage_path)
+    unknown_tokens = int(usage.get('unknown_tokens', 0))
+    unknown_cost = int(usage.get('unknown_cost', 0))
+    usage['acknowledged_unknown_tokens'] = int(usage.get('acknowledged_unknown_tokens', 0)) + unknown_tokens
+    usage['acknowledged_unknown_cost'] = int(usage.get('acknowledged_unknown_cost', 0)) + unknown_cost
+    acknowledgements = list(usage.get('unknown_acknowledgements', []))
+    acknowledgements.append({
+        'time': time.time(),
+        'unknown_tokens': unknown_tokens,
+        'unknown_cost': unknown_cost,
+        'reason': str(reason)[:200],
+    })
+    usage['unknown_acknowledgements'] = acknowledgements
+    usage['unknown_tokens'] = 0
+    usage['unknown_cost'] = 0
+    atomic_json(usage_path, usage)
+    return usage

@@ -195,13 +195,14 @@ python3 -m kernel --state .rsi-datadesk heldout
 python3 -m kernel --state .rsi-datadesk validate --seeds 5
 python3 -m kernel --state .rsi-datadesk stop
 python3 -m kernel --state .rsi-datadesk resume
+python3 -m kernel --state .rsi-datadesk acknowledge-unknown --reason "transient 503"
 ```
 
 `heldout` 评测当前版本，DataDesk 包含两类未参与搜索的问题；`validate` 在多个新种子上比较初始与当前版本的同类任务表现。它们不反馈给搜索，配置了任务模型时会产生调用。需要预算的当前版本评测可用 `evaluate --split heldout --max-calls ...`。
 
 `validate-policy --coder-backend deepseek --coder-model YOUR_CODER_MODEL` 单独比较初始和当前策略在 CSV 解析、区间合并两个修复项目上的表现，共四次编码调用，沿用累计账本；结果在 `policy-validation.json` 和独立审计目录。这是固定项目、单次采样诊断，不能证明普遍的策略泛化能力。
 
-`stop` 请求当前轮完成后停止；`resume` 清除标记，再次执行 run 才会继续。
+`stop` 请求当前轮完成后停止；`resume` 清除标记，再次执行 run 才会继续。`acknowledge-unknown` 将中断/报错留下的 `unknown_tokens` / `unknown_cost` 占位显式结转到累计审计字段（`acknowledged_unknown_tokens`，不伪造零消耗），以便受 `--max-tokens` 约束的状态目录继续运行。
 
 已有报告可离线回放诊断，无需调用模型，也不创建实验状态：
 
@@ -211,7 +212,8 @@ python3 -m kernel diagnose .rsi-datadesk/evaluation.json > diagnosis.json
 
 诊断逐条标明轨迹下标，识别 SQL / 工具错误、无效动作、查询截断、未读或跳过的分页、
 无工具观察直接作答、未查 `schema` 即报 SQL 错误（`sql_without_schema`）、对文本数值列未 `CAST` 直接排序（`untyped_sql_numeric_risk`）、
-分页环境读完全部页面却未调用 `aggregate` 提交错误答案（`manual_pagination_aggregation`），以及步数、上下文或重复动作终止。诊断不修改评分：已恢复的错误保留记录，
+分页环境读完全部页面却未调用 `aggregate` 提交错误答案（`manual_pagination_aggregation`）、
+数据目录存在规则文档（如 `policy.txt`）却未调用 `read_file` 读取并答错（`unread_policy_file`），以及步数、上下文或重复动作终止。诊断不修改评分：已恢复的错误保留记录，
 仍可判答对；分页、截断与风险规则属于风险提示，不能直接认定为错误答案的原因。
 新的 DataDesk 评测自动保存逐题 diagnostics 和汇总，失败轨迹连同诊断进入下一轮改进证据。
 轨迹下标从 0 开始；无特定动作依据的任务级诊断使用空下标列表。
@@ -338,23 +340,24 @@ python3 -m kernel --state .rsi-sandbox init --host-sandbox macos
 
 ## 行业与研究时间线
 
-项目附带两份独立的交互式 HTML 时间线，梳理递归自我改进（RSI）的学术脉络、主要 AI 厂商进展与治理动态：
+项目附带两份独立的交互式 HTML 时间线及统一导航页 [docs/index.html](docs/index.html)，梳理递归自我改进（RSI）的学术脉络、主要 AI 厂商进展与治理动态：
 
 | 页面 | 文件 | 内容说明 |
 |---|---|---|
+| 时间线导航首页 | [docs/index.html](docs/index.html) | 两份时间线的统一入口页（可在 GitHub Pages 开启指向 `/docs` 后直接在线浏览） |
 | RSI 厂商动态追溯 | [docs/rsi_timeline.html](docs/rsi_timeline.html) | 交互式时间线，涵盖奠基学术、OpenAI、Anthropic、Google DeepMind、Meta、Sakana AI、中国厂商、初创公司、独立评估与政策监管，支持按厂商/类型/关键词及论文链接筛选 |
 | 全球主要 AI 厂商 RSI 演进追踪图谱 | [docs/rsi_vendors_timeline.html](docs/rsi_vendors_timeline.html) | 全球主要 AI 厂商 RSI 演进追踪与对比图谱，适合系统浏览各机构路线与节点 |
 
-本地浏览器直接打开即可交互浏览（macOS 可执行 `open docs/rsi_timeline.html`、`open docs/rsi_vendors_timeline.html`，或运行 `python3 -m http.server` 后访问 `docs/` 目录）。
+本地浏览器直接打开即可交互浏览（macOS 可执行 `open docs/index.html`，或运行 `python3 -m http.server` 后访问 `docs/` 目录）。
 
 ## 开发与测试
 
 ```bash
 python3 -m unittest discover -s tests -v
-# 或按测试模块并发运行（保持完整子进程边界）
+# 或按测试方法分片并发运行（保持完整子进程边界）
 python3 tests/run_parallel.py
 ```
 
 测试使用离线脚本和本地模拟服务验证生命周期、模型适配、工具执行、预算、回退和评分。脚本提供的修改和答案用于验证机制，不代表自主学习或真实模型效果。
 
-最近一次全量验证：2026-11-27，145 项离线测试全部通过；真实模型实验与离线测试分别记录。
+最近一次全量验证：2026-12-01，149 项离线测试全部通过；真实模型实验与离线测试分别记录。

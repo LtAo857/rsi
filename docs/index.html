@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RSI 行业与研究时间线导航</title>
+  <style>
+    :root {
+      --bg: #f6f7f9;
+      --card: #ffffff;
+      --fg: #181a1f;
+      --mut: #5c6472;
+      --line: #dfe3ea;
+      --acc: #1d4ed8;
+      --acc-soft: #e8effe;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #121417;
+        --card: #1b1e24;
+        --fg: #eaecf0;
+        --mut: #9aa3b2;
+        --line: #2d333d;
+        --acc: #8ab0ff;
+        --acc-soft: #1f2b44;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--fg);
+      font: 15px/1.65 system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    main {
+      max-width: 860px;
+      margin: 0 auto;
+      padding: 40px 20px 64px;
+    }
+    h1 { margin: 0 0 8px; font-size: 28px; }
+    .subtitle { margin: 0 0 28px; color: var(--mut); }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 18px;
+    }
+    .card {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 20px;
+      text-decoration: none;
+      color: inherit;
+      transition: border-color 0.15s ease, transform 0.15s ease;
+    }
+    .card:hover {
+      border-color: var(--acc);
+      transform: translateY(-2px);
+    }
+    .tag {
+      display: inline-block;
+      font-size: 12px;
+      color: var(--acc);
+      background: var(--acc-soft);
+      padding: 2px 9px;
+      border-radius: 999px;
+      margin-bottom: 10px;
+      width: fit-content;
+    }
+    .card h2 { margin: 0 0 8px; font-size: 18px; }
+    .card p { margin: 0 0 16px; color: var(--mut); font-size: 14px; }
+    .cta { font-size: 14px; font-weight: 600; color: var(--acc); }
+    footer {
+      margin-top: 32px;
+      padding-top: 16px;
+      border-top: 1px solid var(--line);
+      color: var(--mut);
+      font-size: 13px;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>RSI（递归自我改进）行业与研究时间线</h1>
+    <p class="subtitle">两份独立的本地交互式 HTML 资料，分别覆盖厂商动态时间线与全球 AI 厂商演进对比图谱。</p>
+    <div class="grid">
+      <a class="card" href="./rsi_timeline.html">
+        <div>
+          <span class="tag">时间线 · 搜索与筛选</span>
+          <h2>RSI 厂商动态追溯</h2>
+          <p>按时间线整理奠基学术、OpenAI、Anthropic、Google DeepMind、Meta、Sakana AI、中国厂商、初创公司、独立评估与监管动态，支持关键词、类型及论文链接过滤。</p>
+        </div>
+        <span class="cta">打开时间线页面 →</span>
+      </a>
+      <a class="card" href="./rsi_vendors_timeline.html">
+        <div>
+          <span class="tag">演进图谱 · 机构对比</span>
+          <h2>全球主要 AI 厂商 RSI 演进追踪图谱</h2>
+          <p>面向多机构横向对比的演进追踪视图，集中展现主要 AI 实验室在自进化脚手架、验证与安全边界方面的路线节点。</p>
+        </div>
+        <span class="cta">打开演进图谱页面 →</span>
+      </a>
+    </div>
+    <footer>
+      纯静态 HTML/CSS 页面，无外部 CDN 依赖；支持直接本地打开或通过 GitHub Pages（<code>/docs</code>）在线托管。
+    </footer>
+  </main>
+</body>
+</html>

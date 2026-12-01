@@ -369,13 +369,22 @@ class Engine:
             usage_before = json.loads(usage_path.read_text()) if usage_path.exists() else {'tokens':0, 'unknown_tokens':0}
             evaluation = first if i == 0 and first is not None else self.score(root, seed + i)
             atomic_json(audit / f'{label}-{i}.tasks.json', evaluation)
+            usage_after_task = json.loads(usage_path.read_text()) if usage_path.exists() else usage_before
             row = [evaluation['score'], self.meta_probe(root, audit, f'{label}-{i}',
                                                        case_index=(seed % 10000) + i)]
             rows.append(row)
-            usage_after = json.loads(usage_path.read_text()) if usage_path.exists() else usage_before
+            usage_after = json.loads(usage_path.read_text()) if usage_path.exists() else usage_after_task
+            task_tokens = (usage_after_task['tokens'] - usage_before['tokens']
+                           if usage_after_task['unknown_tokens'] == usage_before['unknown_tokens'] and first is None else None)
+            meta_tokens = (usage_after['tokens'] - usage_after_task['tokens']
+                           if usage_after['unknown_tokens'] == usage_after_task['unknown_tokens'] else None)
             tokens = (usage_after['tokens'] - usage_before['tokens']
                       if usage_after['unknown_tokens'] == usage_before['unknown_tokens'] and first is None else None)
-            atomic_json(audit / f'{label}-{i}.cost.json', {'tokens':tokens})
+            atomic_json(audit / f'{label}-{i}.cost.json', {
+                'tokens': tokens,
+                'task_tokens': task_tokens,
+                'meta_tokens': meta_tokens,
+            })
             if cache is not None:
                 cache.parent.mkdir(exist_ok=True)
                 artifacts = {}
@@ -387,17 +396,42 @@ class Engine:
         return rows
 
     def accept_trials(self, candidate, baseline, audit, new_label, old_label, pruning=False, baseline_audit=None):
-        def costs(label, directory):
+        base_dir = baseline_audit or audit
+        def costs(label, directory, key):
             result = []
             for i in range(len(candidate)):
                 path = directory / f'{label}-{i}.cost.json'
-                result.append(json.loads(path.read_text()).get('tokens') if path.exists() else None)
+                result.append(json.loads(path.read_text()).get(key) if path.exists() else None)
             return result
+        cand_task_costs = costs(new_label, audit, 'task_tokens')
+        base_task_costs = costs(old_label, base_dir, 'task_tokens')
+        use_task_costs = all(
+            type(v) in (int, float) and math.isfinite(v) and v > 0
+            for v in cand_task_costs + base_task_costs
+        )
+        candidate_costs = cand_task_costs if use_task_costs else costs(new_label, audit, 'tokens')
+        baseline_costs = base_task_costs if use_task_costs else costs(old_label, base_dir, 'tokens')
+
+        task_pairs = []
+        paired_ok = True
+        for i in range(len(candidate)):
+            new_path = audit / f'{new_label}-{i}.tasks.json'
+            old_path = base_dir / f'{old_label}-{i}.tasks.json'
+            if not (new_path.is_file() and old_path.is_file()):
+                paired_ok = False
+                break
+            new_traces = json.loads(new_path.read_text()).get('traces', [])
+            old_traces = json.loads(old_path.read_text()).get('traces', [])
+            if len(new_traces) != len(old_traces) or any(a.get('task') != b.get('task') for a, b in zip(new_traces, old_traces)):
+                paired_ok = False
+                break
+            task_pairs.extend((int(bool(a.get('ok'))), int(bool(b.get('ok')))) for a, b in zip(new_traces, old_traces))
         return confirmed_gain(candidate, baseline, self.search.noise_floor, pruning,
                               regression_tolerance=self.search.regression_tolerance,
-                              candidate_costs=costs(new_label, audit),
-                              baseline_costs=costs(old_label, baseline_audit or audit),
-                              cost_band=self.search.cost_band)
+                              candidate_costs=candidate_costs,
+                              baseline_costs=baseline_costs,
+                              cost_band=self.search.cost_band,
+                              task_pairs=task_pairs if paired_ok and task_pairs else None)
 
     def score(self, root, seed, heldout=False):
         if self.benchmark == 'datadesk':

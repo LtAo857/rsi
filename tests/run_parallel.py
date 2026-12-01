@@ -1,4 +1,4 @@
-"""Parallel stdlib unittest runner by test module (preserves full subprocess boundaries)."""
+"""Parallel stdlib unittest runner by test method (preserves full subprocess boundaries)."""
 
 from concurrent.futures import ProcessPoolExecutor, as_completed
 import io
@@ -11,17 +11,35 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def _run_module(module_name):
+def _discover_test_ids(tests_dir):
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    loader = unittest.TestLoader()
+    ids = []
+
+    def walk(item):
+        if isinstance(item, unittest.TestSuite):
+            for child in item:
+                walk(child)
+        else:
+            ids.append(item.id())
+
+    for path in sorted(tests_dir.glob("test_*.py")):
+        walk(loader.loadTestsFromName(f"tests.{path.stem}"))
+    return sorted(ids)
+
+
+def _run_test(test_id):
     started = time.monotonic()
     if str(ROOT) not in sys.path:
         sys.path.insert(0, str(ROOT))
     loader = unittest.TestLoader()
-    suite = loader.loadTestsFromName(module_name)
+    suite = loader.loadTestsFromName(test_id)
     stream = io.StringIO()
     runner = unittest.TextTestRunner(stream=stream, verbosity=1)
     result = runner.run(suite)
     return {
-        "module": module_name,
+        "test_id": test_id,
         "tests": result.testsRun,
         "failures": len(result.failures),
         "errors": len(result.errors),
@@ -33,26 +51,28 @@ def _run_module(module_name):
 
 
 def main():
-    tests_dir = ROOT / "tests"
-    modules = sorted(f"tests.{p.stem}" for p in tests_dir.glob("test_*.py"))
-    workers = min(len(modules), max(1, os.cpu_count() or 1))
+    test_ids = _discover_test_ids(ROOT / "tests")
+    workers = min(len(test_ids), max(1, os.cpu_count() or 1))
     started = time.monotonic()
     results = []
     with ProcessPoolExecutor(max_workers=workers) as pool:
-        futures = {pool.submit(_run_module, name): name for name in modules}
+        futures = {pool.submit(_run_test, test_id): test_id for test_id in test_ids}
         for future in as_completed(futures):
             row = future.result()
             results.append(row)
-            status = "OK" if row["ok"] else "FAIL"
-            print(f"[{status}] {row['module']} ({row['tests']} tests, {row['seconds']}s)", flush=True)
             if not row["ok"]:
+                print(f"[FAIL] {row['test_id']} ({row['seconds']}s)", flush=True)
                 print(row["output"], flush=True)
     total_tests = sum(r["tests"] for r in results)
     total_failures = sum(r["failures"] for r in results)
     total_errors = sum(r["errors"] for r in results)
+    total_skipped = sum(r["skipped"] for r in results)
     elapsed = round(time.monotonic() - started, 2)
-    print(f"\nRan {total_tests} tests across {len(modules)} modules in {elapsed}s "
-          f"(workers={workers}, failures={total_failures}, errors={total_errors})")
+    slowest = sorted(results, key=lambda r: -r["seconds"])[:3]
+    slowest_note = ", ".join(f"{r['test_id'].split('.')[-1]}={r['seconds']}s" for r in slowest)
+    print(f"Ran {total_tests} tests in {elapsed}s "
+          f"(workers={workers}, failures={total_failures}, errors={total_errors}, skipped={total_skipped}; "
+          f"slowest: {slowest_note})")
     sys.exit(0 if total_failures == 0 and total_errors == 0 else 1)
 
 

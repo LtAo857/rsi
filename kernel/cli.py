@@ -117,6 +117,8 @@ def main():
     policy.add_argument('--max-cost', type=float)
     sub.add_parser("stop", help="当前轮完成后停止")
     sub.add_parser("resume", help="清除停止标记")
+    ack = sub.add_parser("acknowledge-unknown", help="显式确认并结转未计费占位（不伪造零消耗），解除后续调用预算阻断")
+    ack.add_argument("--reason", default="manual_recovery", help="确认原因记录")
     for command_parser in (run,solve,evaluate,policy,ablate,initialize):
         command_parser.add_argument('--host-sandbox', choices=['none','macos','linux-bwrap'], help='候选 Python 宿主隔离（macos / linux-bwrap），配置随状态锁定；仅允许固定 DeepSeek 网络适配器')
     args = parser.parse_args()
@@ -249,6 +251,9 @@ def main():
                 result = engine.rollback(args.version)
             except ValueError as error:
                 parser.error(str(error))
+        elif args.action == "acknowledge-unknown":
+            from .ledger import acknowledge_unknown_usage
+            result = acknowledge_unknown_usage(engine.root / "usage.json", args.reason)
         else:
             result = {**state, "history": engine.recent_history()}
     print(json.dumps(result, ensure_ascii=False, indent=2))

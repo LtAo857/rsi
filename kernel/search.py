@@ -66,7 +66,8 @@ class SearchSettings:
 
 
 def confirmed_gain(candidate, baseline, noise_floor, pruning=False,
-                   regression_tolerance=0.0, candidate_costs=None, baseline_costs=None, cost_band=.05):
+                   regression_tolerance=0.0, candidate_costs=None, baseline_costs=None, cost_band=.05,
+                   task_pairs=None):
     """Paired normal-approximation margin, not a formal small-sample guarantee."""
     if len(candidate) != len(baseline) or not candidate:
         return False
@@ -82,6 +83,12 @@ def confirmed_gain(candidate, baseline, noise_floor, pruning=False,
         if regression_tolerance and mean - margin < -regression_tolerance:
             return False
         gains.append(mean > max(noise_floor, margin))
+    if (not gains[0] and task_pairs is not None and len(task_pairs) >= 4
+            and sum(c < b for c, b in task_pairs) == 0):
+        diffs = [c - b for c, b in task_pairs]
+        mean = statistics.mean(diffs)
+        margin = 1.96 * statistics.stdev(diffs) / math.sqrt(len(diffs))
+        gains[0] = mean > max(noise_floor, margin)
     cheaper = False
     if (candidate_costs is not None and baseline_costs is not None
             and len(candidate_costs) == len(baseline_costs) == len(candidate)

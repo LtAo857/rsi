@@ -21,7 +21,7 @@ from kernel.ledger import check_post_call_limits, read_usage, reserve_call, sett
 from kernel.messy_tasks import make_messy_tasks
 from kernel.pagination_tasks import make_extended_pagination_tasks
 from kernel.reporting import compare_states, summarize_state
-from kernel.search import SearchSettings
+from kernel.search import SearchSettings, confirmed_gain
 from kernel.semantic import validate_review
 
 
@@ -569,6 +569,132 @@ class EnhancementTests(unittest.TestCase):
             self.assertEqual(Engine(directory).datadesk_size, 'messy')
             with self.assertRaises(ValueError):
                 Engine(directory, datadesk_size='hard')
+
+    def test_task_and_meta_cost_separation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            audit = root / 'audit'
+            audit.mkdir()
+            coder = root / 'coder.py'
+            coder.write_text(
+                "import json, sys\n"
+                "_ = sys.stdin.read()\n"
+                "with open('solution.py', 'w') as f: f.write('def total(v): return sum(v)\\n')\n"
+                "print(json.dumps({'type':'usage','input_tokens':500,'output_tokens':500}))\n"
+            )
+            class CostEngine(Engine):
+                def __init__(self, *a, task_tok=200, meta_tok=1000, **kw):
+                    self.task_tok = task_tok
+                    self.meta_tok = meta_tok
+                    super().__init__(*a, **kw)
+                def score(self, root_dir, seed, heldout=False):
+                    u = read_usage(self.root / 'usage.json')
+                    u['tokens'] += self.task_tok
+                    u['calls'] += 1
+                    (self.root / 'usage.json').write_text(json.dumps(u))
+                    return {'score': 1.0, 'traces': [{'task': {'id': 't1'}, 'ok': True}]}
+                def meta_probe(self, root_dir, audit_dir, label, case_index=0):
+                    u = read_usage(self.root / 'usage.json')
+                    u['tokens'] += self.meta_tok
+                    u['calls'] += 1
+                    (self.root / 'usage.json').write_text(json.dumps(u))
+                    return 1.0
+
+            base_eng = CostEngine(root / 's1', [sys.executable, str(coder)], trials=2, task_tok=200, meta_tok=50)
+            base_eng.initialize()
+            cand_eng = CostEngine(root / 's2', [sys.executable, str(coder)], trials=2, task_tok=100, meta_tok=5000)
+            cand_eng.initialize()
+            ver = base_eng.version(base_eng.state()['active'])
+            base_rows = base_eng.trials(ver, audit, 'base-meta', 10)
+            ver2 = cand_eng.version(cand_eng.state()['active'])
+            cand_rows = cand_eng.trials(ver2, audit, 'candidate-meta', 10)
+            base_cost = json.loads((audit / 'base-meta-0.cost.json').read_text())
+            cand_cost = json.loads((audit / 'candidate-meta-0.cost.json').read_text())
+            self.assertEqual(base_cost, {'tokens': 250, 'task_tokens': 200, 'meta_tokens': 50})
+            self.assertEqual(cand_cost, {'tokens': 5100, 'task_tokens': 100, 'meta_tokens': 5000})
+            # Total tokens increased (250 -> 5100), but task_tokens dropped 50% (200 -> 100).
+            self.assertTrue(cand_eng.accept_trials(cand_rows, base_rows, audit, 'candidate-meta', 'base-meta'))
+
+    def test_per_task_paired_gain_statistically_bounded(self):
+        # Trial means [0.5, 0.167] -> [0.5, 0.5] fails 2-trial normal margin alone.
+        cand = [[0.5, 1.0], [0.5, 1.0]]
+        base = [[0.5, 1.0], [1 / 6, 1.0]]
+        self.assertFalse(confirmed_gain(cand, base, 0.01))
+        # 4 of 12 tasks improved, 0 regressed: statistically clears noise floor & margin.
+        pairs_4_of_12 = [(1, 0)] * 4 + [(1, 1)] * 4 + [(0, 0)] * 4
+        self.assertTrue(confirmed_gain(cand, base, 0.01, task_pairs=pairs_4_of_12))
+        # 1 of 12 improved is rejected by 1.96 * stdev margin.
+        pairs_1_of_12 = [(1, 0)] + [(0, 0)] * 11
+        self.assertFalse(confirmed_gain(cand, base, 0.01, task_pairs=pairs_1_of_12))
+        # Any per-task regression is rejected even if more tasks improved.
+        pairs_with_reg = [(1, 0)] * 5 + [(0, 1)] + [(0, 0)] * 6
+        self.assertFalse(confirmed_gain(cand, base, 0.01, task_pairs=pairs_with_reg))
+
+    def test_unread_policy_file_diagnostic(self):
+        unread_listed = diagnose_trace({
+            'task': {'id': 'd-clean_city_revenue'},
+            'ok': False, 'stop_reason': 'answer', 'answer': '10.00',
+            'history': [
+                {'action': {'tool': 'list_files', 'args': {}},
+                 'result': {'files': [{'path': 'orders.csv', 'bytes': 100}, {'path': 'policy.txt', 'bytes': 200}]}},
+                {'action': {'tool': 'sql', 'args': {'query': 'SELECT 1'}}, 'result': {'rows': [[1]]}},
+            ],
+        })
+        self.assertIn('unread_policy_file', {f['kind'] for f in unread_listed['findings']})
+
+        unread_messy_id = diagnose_trace({
+            'task': {'id': 'm-clean_city_revenue'},
+            'ok': False, 'stop_reason': 'answer', 'answer': '10.00',
+            'history': [
+                {'action': {'tool': 'schema', 'args': {}}, 'result': {'tables': {'orders': ['qty']}}},
+                {'action': {'tool': 'sql', 'args': {'query': 'SELECT 1'}}, 'result': {'rows': [[1]]}},
+            ],
+        })
+        self.assertIn('unread_policy_file', {f['kind'] for f in unread_messy_id['findings']})
+
+        read_ok = diagnose_trace({
+            'task': {'id': 'm-clean_city_revenue'},
+            'ok': False, 'stop_reason': 'answer', 'answer': '10.00',
+            'history': [
+                {'action': {'tool': 'list_files', 'args': {}},
+                 'result': {'files': [{'path': 'policy.txt', 'bytes': 200}]}},
+                {'action': {'tool': 'read_file', 'args': {'path': 'policy.txt'}},
+                 'result': {'text': 'Rules...', 'next_offset': None}},
+            ],
+        })
+        self.assertNotIn('unread_policy_file', {f['kind'] for f in read_ok['findings']})
+
+    def test_acknowledge_unknown_usage_cli_unblocks_budget_with_audit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            state_dir = Path(directory) / 'state'
+            engine = Engine(state_dir, max_calls=10, max_tokens=5000)
+            engine.initialize()
+            usage_path = state_dir / 'usage.json'
+            usage_path.write_text(json.dumps({
+                'calls': 3, 'tokens': 1200, 'cost_usd': 0.0,
+                'unknown_tokens': 1, 'unknown_cost': 3,
+            }))
+            settings = SearchSettings(max_calls=10, max_tokens=5000)
+            with self.assertRaisesRegex(RuntimeError, 'usage unknown'):
+                reserve_call(usage_path, settings)
+
+            proc = subprocess.run(
+                [sys.executable, '-m', 'kernel', '--state', str(state_dir),
+                 'acknowledge-unknown', '--reason', 'transient 503'],
+                cwd=SOURCE, capture_output=True, text=True,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            updated = json.loads(proc.stdout)
+            self.assertEqual(updated['calls'], 3)
+            self.assertEqual(updated['tokens'], 1200)
+            self.assertEqual(updated['unknown_tokens'], 0)
+            self.assertEqual(updated['unknown_cost'], 0)
+            self.assertEqual(updated['acknowledged_unknown_tokens'], 1)
+            self.assertEqual(updated['acknowledged_unknown_cost'], 3)
+            self.assertEqual(updated['unknown_acknowledgements'][-1]['reason'], 'transient 503')
+
+            reserved = reserve_call(usage_path, settings)
+            self.assertEqual(reserved['calls'], 4)
 
 
 if __name__ == '__main__':

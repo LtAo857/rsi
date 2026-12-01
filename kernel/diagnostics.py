@@ -73,6 +73,9 @@ def diagnose_trace(trace):
     sql_errors_before_schema = []
     used_aggregate = False
     read_records_steps = []
+    listed_docs = set()
+    list_doc_steps = []
+    read_docs = set()
     history = trace.get('history', [])
     if (not isinstance(history, list) or any(not isinstance(row, dict) or
             not isinstance(row.get('result', {}), dict) for row in history)):
@@ -96,7 +99,18 @@ def diagnose_trace(trace):
             saw_schema = True
         if name == 'aggregate':
             used_aggregate = True
+        if name == 'list_files' and isinstance(result.get('files'), list):
+            docs_here = {
+                str(entry.get('path', ''))
+                for entry in result['files']
+                if isinstance(entry, dict) and str(entry.get('path', '')).endswith(('.txt', '.md'))
+            }
+            if docs_here:
+                listed_docs.update(docs_here)
+                list_doc_steps.append(index)
         if name in ('read_csv', 'read_file'):
+            if name == 'read_file' and isinstance(args.get('path'), str):
+                read_docs.add(args['path'])
             key = (name, str(args.get('path', '')))
             if name == 'read_csv' and args.get('path') == 'records.csv':
                 read_records_steps.append(index)
@@ -129,6 +143,12 @@ def diagnose_trace(trace):
     if trace.get('ok') is False and reason == 'answer':
         add('wrong_answer', [], 'Fixed grader rejected the answer; arithmetic or SQL semantics are not inferred.')
     tid = trace.get('task', {}).get('id') if isinstance(trace.get('task'), dict) else None
+    unread_docs = set(listed_docs - read_docs)
+    if tid and tid.startswith('m-') and 'policy.txt' not in read_docs:
+        unread_docs.add('policy.txt')
+    if trace.get('ok') is False and reason == 'answer' and unread_docs:
+        add('unread_policy_file', list_doc_steps,
+            'A text policy or notes file in the data directory was not read with read_file before answering.', 'risk')
     if (tid and (tid.startswith('p-') or tid.startswith('px-')) and trace.get('ok') is False
             and reason == 'answer' and read_records_steps and not pending and not used_aggregate):
         add('manual_pagination_aggregation', read_records_steps,

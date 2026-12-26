@@ -383,4 +383,17 @@ python3 tests/run_parallel.py
 
 测试使用离线脚本和本地模拟服务验证生命周期、模型适配、工具执行、预算、回退和评分。脚本提供的修改和答案用于验证机制，不代表自主学习或真实模型效果。
 
-最近一次全量验证：2026-12-01，149 项离线测试全部通过；真实模型实验与离线测试分别记录。
+2026-12-26 使用 Python 3.12 运行全部 160 项离线测试，全部通过。两组演示均从同一份源码开始，各运行 3 轮，每阶段 2 次 trial。固定策略组激活 1 次，可变策略组激活 2 次，两组在种子 895421 的 basic 留出任务上均得 1.0。演示使用预设补丁，无法据此判断策略优劣。真实模型实验另行记录。
+
+以下命令在两个全新目录中复现离线对照，并导出独立报告。
+
+```bash
+python3 -m kernel --state control run --demo --fixed-policy --rounds 3 --trials 2
+python3 -m kernel --state mutable run --demo --rounds 3 --trials 2
+for state in control mutable; do
+  python3 -m kernel --state "$state" evaluate --split heldout --seed 895421
+  python3 -m kernel --state "$state" validate --seeds 3
+  python3 -m kernel --state "$state" report --html > "$state.html"
+done
+python3 -m kernel compare control mutable
+```

@@ -190,6 +190,7 @@ python3 -m kernel --state .rsi-datadesk versions
 python3 -m kernel --state .rsi-datadesk diff
 python3 -m kernel --state .rsi-datadesk rollback <64-hex-version-id>
 python3 -m kernel --state .rsi-datadesk report
+python3 -m kernel --state .rsi-datadesk report --html > experiment.html
 python3 -m kernel compare .rsi-state-a .rsi-state-b
 python3 -m kernel --state .rsi-datadesk heldout
 python3 -m kernel --state .rsi-datadesk validate --seeds 5
@@ -295,6 +296,8 @@ python3 -m kernel --state .rsi-sandbox init --host-sandbox macos
 这不是虚拟机或通用跨平台沙箱，也没有可移植的硬内存配额。
 
 ## 功能与验证状态
+
+- [x] report --html 输出离线网页，展示每轮基线、候选得分、父子版本、token、诊断和拒绝原因。离线测试覆盖文本转义与只读输出。
 
 - [x] report 汇总候选接受率、初评逐 trial 退步候选比例、每次激活轮数、独立 validate 增益与每百万进化轮 token 收益。compare 仅对当前版本、相同套件、规模、种子、分区及题量的 evaluate 结果计算分差。离线测试覆盖过期和错配数据，模型与预算仍需另行核对。
 

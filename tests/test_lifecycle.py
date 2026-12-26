@@ -175,6 +175,19 @@ class LifecycleTests(unittest.TestCase):
             evaluate(other, .75, seed, version)
             self.assertEqual(compare_states(root, other)['comparison']['score_delta'], expected)
 
+    def test_html_report_escapes_external_text_and_preserves_state(self):
+        self.engine.initialize()
+        self.engine.event(type='round', round=0, parent='abc', accepted=False,
+                          baseline=[.5, 1], reason='<script>hello</script>')
+        path = self.engine.root / 'history.jsonl'
+        before = path.read_bytes()
+        page = subprocess.check_output([sys.executable, '-m', 'kernel', '--state', str(self.engine.root),
+                                        'report', '--html'], text=True, cwd=SOURCE)
+        self.assertIn('&lt;script&gt;', page)
+        self.assertNotIn('<script>', page)
+        self.assertIn('<svg', page)
+        self.assertEqual(path.read_bytes(), before)
+
     def test_different_gains_cannot_publish(self):
         from unittest.mock import patch
         from kernel.search import gain_reasons

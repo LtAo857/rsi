@@ -88,6 +88,22 @@ class LifecycleTests(unittest.TestCase):
                     {'tokens': total, 'task_tokens': value}))
             self.assertFalse(self.engine.accept_trials(rows, rows, self.engine.root, 'new', 'old'))
 
+    def test_paired_fallback_requires_complete_matching_trials(self):
+        audit = Path(self.temp.name)
+        def gains():
+            return self.engine.trial_reasons([[0, 1], [1, 1]], [[0, 1]]*2, audit, 'new', 'old')
+        for label in ('new', 'old'):
+            for i in range(2):
+                traces = [{'task': {'id': n}, 'ok': label == 'new' and i == 1} for n in range(5)]
+                (audit / f'{label}-{i}.tasks.json').write_text(json.dumps({'traces': traces, 'seed': i}))
+        self.assertEqual(gains(), {'task'})
+        path = audit / 'old-0.tasks.json'
+        data = json.loads(path.read_text())
+        path.write_text(json.dumps(dict(data, seed=99)))
+        self.assertFalse(gains())
+        path.write_text(json.dumps(dict(data, traces=[])))
+        self.assertFalse(gains())
+
     def test_different_gains_cannot_publish(self):
         from unittest.mock import patch
         from kernel.search import gain_reasons

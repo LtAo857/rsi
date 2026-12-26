@@ -442,9 +442,13 @@ class Engine:
             if not (new_path.is_file() and old_path.is_file()):
                 paired_ok = False
                 break
-            new_traces = json.loads(new_path.read_text()).get('traces', [])
-            old_traces = json.loads(old_path.read_text()).get('traces', [])
-            if len(new_traces) != len(old_traces) or any(a.get('task') != b.get('task') for a, b in zip(new_traces, old_traces)):
+            new_data, old_data = json.loads(new_path.read_text()), json.loads(old_path.read_text())
+            new_traces, old_traces = new_data.get('traces', []), old_data.get('traces', [])
+            if (not new_traces or len(new_traces) != len(old_traces)
+                    or new_data.get('seed') != old_data.get('seed')
+                    or any(not a.get('task') or a['task'] != b.get('task')
+                           or type(a.get('ok')) is not bool or type(b.get('ok')) is not bool
+                           for a, b in zip(new_traces, old_traces))):
                 paired_ok = False
                 break
             task_pairs.extend((int(bool(a.get('ok'))), int(bool(b.get('ok')))) for a, b in zip(new_traces, old_traces))

@@ -620,10 +620,13 @@ class EnhancementTests(unittest.TestCase):
         cand = [[0.5, 1.0], [0.5, 1.0]]
         base = [[0.5, 1.0], [1 / 6, 1.0]]
         self.assertFalse(confirmed_gain(cand, base, 0.01))
-        # 4 of 12 tasks improved, 0 regressed: statistically clears noise floor & margin.
+        # Four unanimous wins have a one-sided sign probability of 1/16.
         pairs_4_of_12 = [(1, 0)] * 4 + [(1, 1)] * 4 + [(0, 0)] * 4
-        self.assertTrue(confirmed_gain(cand, base, 0.01, task_pairs=pairs_4_of_12))
-        # 1 of 12 improved is rejected by 1.96 * stdev margin.
+        self.assertFalse(confirmed_gain(cand, base, 0.01, task_pairs=pairs_4_of_12))
+        # Five wins, no losses. Only the second trial gained.
+        pairs = [(0, 0)] * 7 + [(1, 0)] * 5
+        self.assertTrue(confirmed_gain([[0, 1], [5/6, 1]], [[0, 1]]*2, .01, task_pairs=pairs))
+        # One win is insufficient.
         pairs_1_of_12 = [(1, 0)] + [(0, 0)] * 11
         self.assertFalse(confirmed_gain(cand, base, 0.01, task_pairs=pairs_1_of_12))
         # Any per-task regression is rejected even if more tasks improved.

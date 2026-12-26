@@ -87,12 +87,11 @@ def gain_reasons(candidate, baseline, noise_floor, pruning=False,
         if regression_tolerance and mean - margin < -regression_tolerance:
             return set()
         gains.append(mean > max(noise_floor, margin))
-    if (not gains[0] and task_pairs is not None and len(task_pairs) >= 4
-            and sum(c < b for c, b in task_pairs) == 0):
-        diffs = [c - b for c, b in task_pairs]
-        mean = statistics.mean(diffs)
-        margin = 1.96 * statistics.stdev(diffs) / math.sqrt(len(diffs))
-        gains[0] = mean > max(noise_floor, margin)
+    if not gains[0] and task_pairs and all(c >= b for c, b in task_pairs):
+        # One-sided exact sign test with zero losses. Ignore ties in the
+        # probability, retain them in the effect size. Tasks may be correlated.
+        wins = sum(c > b for c, b in task_pairs)
+        gains[0] = 0.5 ** wins <= .05 and wins / len(task_pairs) > noise_floor
     cheaper = False
     if (candidate_costs is not None and baseline_costs is not None
             and len(candidate_costs) == len(baseline_costs) == len(candidate)

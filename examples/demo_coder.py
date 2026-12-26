@@ -14,7 +14,9 @@ def edit(prompt):
     solution = root / "solution.py"
     if solution.exists():
         # Demonstrate that the improved generation's prompt reaches the next coder.
-        if "Read the tests before editing" in prompt:
+        if "Read the tests before editing" in prompt and "running_totals" in prompt:
+            solution.write_text("from itertools import accumulate\ndef running_totals(values):\n    return list(accumulate(values))\n")
+        elif "Read the tests before editing" in prompt:
             solution.write_text("def total(values):\n    return sum(values)\n")
         return
     solver = root / "agent" / "solver.py"

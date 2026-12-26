@@ -93,6 +93,32 @@ def repair_case(suite="basic", index=0):
     return cases[index % len(cases)]
 
 
+def confirmation_case(suite, seed):
+    """Independent contracts with paired, seed-specific hidden tests."""
+    n = random.Random(seed).randint(11, 1000000)
+    if suite == 'advanced' and seed % 2:
+        name = 'stable_labels'
+        goal = 'Strip and lowercase strings, skip blanks and return unique labels in first-seen order.'
+        inputs = [[], [str(n), ' A ', 'a', str(n)], [' X', 'x ', '', '  ', 'Y']]
+        expected = [[], [str(n), 'a'], ['x', 'y']]
+        bug = 'sorted(set(values))'
+        example = '(["Z", "a", " z "]) == ["z", "a"]'
+    else:
+        name = 'running_totals'
+        goal = 'Return the list of inclusive prefix sums, supporting negative numbers, floats and empty input.'
+        inputs = [[], [n, -n, 0.5], [-n, 2, -1], [0, n]]
+        expected = [[], [n, 0, 0.5], [-n, 2-n, 1-n], [0, n]]
+        bug = 'sum(values)'
+        example = '([2,3]) == [2,5]'
+    imports = f'from solution import {name}'
+    return {'name': name, 'failure': f'{name} fails the visible example',
+            'files': {'solution.py': f'def {name}(values):\n    return {bug}\n',
+                      'test_solution.py': f'{imports}\nassert {name}{example}\n'},
+            'mutable': ['solution.py'], 'imports': imports,
+            'goal': f'Repair {name}(values) in solution.py. {goal} Preserve tests.',
+            'expression': f'[{name}(v) for v in {inputs!r}]', 'expected': expected}
+
+
 def heldout_repair_cases():
     """Diagnostic projects, never returned by repair_case or used for selection.
 

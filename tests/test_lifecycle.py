@@ -31,6 +31,11 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual(first["candidate"], [1.0, 0.0])
         self.assertEqual(first["changed"], ["agent/solver.py"])
         self.assertTrue(second["accepted"])
+        audit = Path(first['audit'])
+        def case(label):
+            return json.loads((audit / (label + '-0.case.json')).read_text())['name']
+        self.assertNotEqual(case('base-meta'), case('base-confirm-meta'))
+        self.assertEqual(case('base-confirm-meta'), case('confirm-meta'))
         self.assertEqual(second["planner_version"], first["active"])
         self.assertEqual(second["changed"], ["evolution/policy.py"])
         self.assertEqual(second["confirmation"], [1.0, 1.0])
@@ -44,6 +49,20 @@ class LifecycleTests(unittest.TestCase):
         result = self.engine.solve({"operation": "sum", "observation":
                                     '```json\n{"values":[100,-7,9]}\n```'})
         self.assertEqual(result, 102)
+
+    def test_confirmation_fixtures_are_separate_and_reproducible(self):
+        from kernel.evaluation import confirmation_case, heldout_repair_cases, repair_case
+        reserved = {case['name'] for case in heldout_repair_cases()}
+        reserved.update(repair_case('advanced', i)['name'] for i in range(3))
+        from itertools import accumulate
+        functions = {'running_totals': lambda v: list(accumulate(v)),
+                     'stable_labels': lambda v: list(dict.fromkeys(s.strip().lower() for s in v if s.strip()))}
+        for seed in range(4):
+            case = confirmation_case('advanced', seed)
+            self.assertNotIn(case['name'], reserved)
+            self.assertEqual(case, confirmation_case('advanced', seed))
+            self.assertNotEqual(case['expression'], confirmation_case('advanced', seed+2)['expression'])
+            self.assertEqual(eval(case['expression'], functions), case['expected'])
 
     def test_restart_continues_accepted_generation(self):
         first = self.run_rounds(1)[0]

@@ -22,7 +22,7 @@ from .backends import ModelUnavailable
 from .execution import CallLimit, run_bounded
 from .search import (TraceFailure, SearchSettings, confirmed_gain, inspect_trace, patch_stats,
                      review_proposal, candidate_workspace)
-from .evaluation import answers_equal, heldout_repair_cases, repair_case, tasks
+from .evaluation import answers_equal, confirmation_case, heldout_repair_cases, repair_case, tasks
 from .datadesk import PaginatedToolbox, Toolbox, check_answer, run_session
 from .messy_tasks import make_messy_tasks
 from .pagination_tasks import make_extended_pagination_tasks, make_pagination_tasks
@@ -371,7 +371,7 @@ class Engine:
             atomic_json(audit / f'{label}-{i}.tasks.json', evaluation)
             usage_after_task = json.loads(usage_path.read_text()) if usage_path.exists() else usage_before
             row = [evaluation['score'], self.meta_probe(root, audit, f'{label}-{i}',
-                                                       case_index=(seed % 10000) + i)]
+                                                       case_index=seed + i)]
             rows.append(row)
             usage_after = json.loads(usage_path.read_text()) if usage_path.exists() else usage_after_task
             task_tokens = (usage_after_task['tokens'] - usage_before['tokens']
@@ -550,7 +550,8 @@ class Engine:
         # Exercise the generation's own policy on a separate code-repair task.
         # Scoring is done here, not by the candidate or the coding model.
         suite = 'advanced' if self.benchmark == 'datadesk' else self.benchmark
-        return self.repair_probe(root, audit, label, repair_case(suite, case_index))
+        factory = confirmation_case if label.startswith(('base-confirm-meta-', 'confirm-meta-')) else repair_case
+        return self.repair_probe(root, audit, label, factory(suite, case_index))
 
     def repair_probe(self, root, audit, label, case):
         """Score a supervisor-owned project without exposing hidden test values."""

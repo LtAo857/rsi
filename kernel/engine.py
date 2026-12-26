@@ -452,6 +452,10 @@ class Engine:
                 paired_ok = False
                 break
             task_pairs.extend((int(bool(a.get('ok'))), int(bool(b.get('ok')))) for a, b in zip(new_traces, old_traces))
+        # A deletion must preserve every observed success, even when a
+        # different question improves or ordinary trials allow some noise.
+        if pruning and (not paired_ok or not task_pairs or any(c < b for c, b in task_pairs)):
+            return set()
         return gain_reasons(candidate, baseline, self.search.noise_floor, pruning,
                               regression_tolerance=self.search.regression_tolerance,
                               candidate_costs=candidate_costs,

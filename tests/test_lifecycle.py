@@ -104,6 +104,16 @@ class LifecycleTests(unittest.TestCase):
         path.write_text(json.dumps(dict(data, traces=[])))
         self.assertFalse(gains())
 
+    def test_prune_rejects_swapped_successes_and_incomplete_evidence(self):
+        audit = Path(self.temp.name)
+        def accepted():
+            return self.engine.accept_trials([[.5, 1]], [[.5, 1]], audit, 'new', 'old', pruning=True)
+        self.assertFalse(accepted())
+        for label, hit in [('old', 0), ('new', 1), ('new', 0)]:
+            traces = [{'task': {'id': i}, 'ok': i == hit} for i in range(2)]
+            (audit / f'{label}-0.tasks.json').write_text(json.dumps({'traces': traces, 'seed': 1}))
+            self.assertEqual(accepted(), label == 'new' and hit == 0)
+
     def test_different_gains_cannot_publish(self):
         from unittest.mock import patch
         from kernel.search import gain_reasons

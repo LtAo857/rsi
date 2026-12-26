@@ -80,7 +80,7 @@ def gain_reasons(candidate, baseline, noise_floor, pruning=False,
         differences = [a[dimension] - b[dimension] for a, b in zip(candidate, baseline)]
         mean = statistics.mean(differences)
         # Preserve the strict no-observed-regression ratchet in either dimension.
-        if regression_tolerance == 0 and min(differences) < 0:
+        if (pruning or regression_tolerance == 0) and min(differences) < 0:
             return set()
         margin = (1.96 * statistics.stdev(differences) / math.sqrt(len(differences))
                   if len(differences) > 1 else 0)

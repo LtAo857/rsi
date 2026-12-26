@@ -49,7 +49,7 @@ def trial_seed(round_number, trial, confirmation):
 
 
 class Engine:
-    def __init__(self, state_dir, command=None, timeout=300, task_command=None, benchmark=None, datadesk_size=None, host_sandbox=None, **settings):
+    def __init__(self, state_dir, command=None, timeout=300, task_command=None, benchmark=None, datadesk_size=None, host_sandbox=None, fixed_policy=None, **settings):
         self.root = Path(state_dir).resolve()
         self.root.mkdir(parents=True, exist_ok=True)
         self.versions = self.root / "versions"
@@ -60,6 +60,10 @@ class Engine:
         self.search = SearchSettings(**settings)
         runtime_path = self.root / 'runtime.json'
         saved = json.loads(runtime_path.read_text()) if runtime_path.exists() else None
+        saved_fixed = saved.get('fixed_policy', False) if saved else False
+        self.fixed_policy = saved_fixed if fixed_policy is None else fixed_policy
+        if (saved or self.state_path.exists()) and self.fixed_policy != saved_fixed:
+            raise ValueError('fixed policy setting changed; use a new state directory')
         saved_sandbox = saved.get('host_sandbox','none') if saved else 'none'
         self.host_sandbox = host_sandbox or saved_sandbox
         if self.host_sandbox not in ('none', 'macos', 'linux-bwrap'):
@@ -233,17 +237,20 @@ class Engine:
         existing_runtime = self.root / 'runtime.json'
         if existing_runtime.exists():
             saved = json.loads(existing_runtime.read_text())
-            if (saved.get('task_command') != self.task_command or
+            if (saved.get('fixed_policy', False) != self.fixed_policy or
+                    saved.get('task_command') != self.task_command or
                     saved.get('benchmark','basic') != self.benchmark or
                     saved.get('datadesk_size','compact') != self.datadesk_size or
                     saved.get('host_sandbox','none') != self.host_sandbox):
                 raise ValueError('runtime configuration changed before initialization; use a new state directory')
-        if self.task_command or self.benchmark != 'basic' or self.host_sandbox != 'none':
+        elif self.fixed_policy and self.state_path.exists():
+            raise ValueError('fixed policy requires a new state directory')
+        if self.fixed_policy or self.task_command or self.benchmark != 'basic' or self.host_sandbox != 'none':
             runtime = self.root / 'runtime.json'
             if runtime.exists() and json.loads(runtime.read_text())['task_command'] != self.task_command:
                 raise ValueError('task model configuration changed; use a new state directory')
             if not runtime.exists():
-                atomic_json(runtime, {'task_command':self.task_command, 'benchmark':self.benchmark,
+                atomic_json(runtime, {'fixed_policy': self.fixed_policy, 'task_command':self.task_command, 'benchmark':self.benchmark,
                                       'datadesk_size':self.datadesk_size,'host_sandbox':self.host_sandbox})
         if self.state_path.exists():
             return self.state()
@@ -675,6 +682,9 @@ class Engine:
             hints = confirmed_ablation_hints(ablation_report, state["active"])
             if hints:
                 evidence["ablation_hints"] = hints
+        if self.fixed_policy:
+            evidence['search'].update(target='agent', fixed_policy=True)
+            evidence['failures'] = [item for item in failures if item['kind'] != 'repair_failure']
         strategy = self.analyze(current, evidence)
         if strategy is not None:
             evidence['strategy'] = strategy
@@ -690,6 +700,9 @@ class Engine:
                 "build_prompt(evidence, goal). Do not access the supervisor, its state, "
                 "benchmarks or answers. The next generation will use YOUR updated "
                 "evolution/policy.py to produce further improvements.")
+        if self.fixed_policy:
+            goal = ('Improve the task solver in agent/ only. Keep evolution/ unchanged. '
+                    'Preserve all existing interfaces and do not access supervisor data.')
         if self.task_command:
             goal += " Preserve build_messages(task) returning system/prompt strings and solve(task, llm=None)."
             if self.benchmark == 'datadesk':
@@ -719,7 +732,7 @@ class Engine:
         (audit / "proposal.txt").write_text(prompt)
         atomic_json(audit / "evidence.json", evidence)
         record = {"type": "round", "round": number, "parent": state["active"],
-                  "problems": sorted(problems),
+                  "fixed_policy": self.fixed_policy, "problems": sorted(problems),
                   "planner_version": state["active"], "accepted": False,
                   "baseline": [sum(r[0] for r in old_trials) / len(old_trials), old_meta],
                   "audit": str(audit), "search": evidence["search"],
@@ -771,6 +784,8 @@ class Engine:
                     proposal_path.unlink()
                     atomic_json(attempt_audit / "proposal.json", proposal)
                     self.validate_tree(candidate)
+                    if self.fixed_policy and manifest(candidate / 'evolution') != manifest(current / 'evolution'):
+                        raise ValueError('fixed policy: evolution/ must remain unchanged')
                     shutil.copytree(candidate, attempt_audit / "candidate",
                                     ignore=shutil.ignore_patterns("__pycache__"))
                     patch_text = diff_trees(current, candidate)

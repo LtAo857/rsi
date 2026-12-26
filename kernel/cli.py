@@ -31,6 +31,9 @@ def main():
     ablate.add_argument('--max-cost', type=float)
     initialize = sub.add_parser("init", help="创建初始版本")
     run = sub.add_parser("run", help="自动运行自我改进循环")
+    for command_parser in (initialize, run):
+        command_parser.add_argument('--fixed-policy', action='store_true', default=None,
+                                    help='固定 evolution/ 为对照组，在新状态目录启用并锁定')
     run.add_argument("--rounds", type=int, default=2)
     run.add_argument("--timeout", type=int, default=900)
     mode = run.add_mutually_exclusive_group(required=True)
@@ -197,6 +200,7 @@ def main():
                                        retries=getattr(args, 'http_retries', 0) if args.task_backend == 'deepseek' else 0)
     try:
         engine = Engine(args.state, command, getattr(args, "timeout", 300), task_command=task_command,
+                        fixed_policy=getattr(args, 'fixed_policy', None),
                         benchmark=getattr(args, 'benchmark', None),
                         datadesk_size=getattr(args, 'datadesk_size', None),
                         host_sandbox=getattr(args,'host_sandbox',None), **settings)

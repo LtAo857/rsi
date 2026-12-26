@@ -110,6 +110,7 @@ def summarize_state(state_dir):
             "datadesk_size": runtime.get("datadesk_size", "compact"),
             "host_sandbox": runtime.get("host_sandbox", "none"),
             "has_task_command": bool(runtime.get("task_command")),
+            "fixed_policy": runtime.get("fixed_policy", False),
         },
         "usage": usage,
         "rounds": rounds,

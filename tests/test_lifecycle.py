@@ -140,6 +140,19 @@ class LifecycleTests(unittest.TestCase):
         attempts[1]['trials']['candidate'] = [[.9, 0]]
         self.assertGreater(candidate_rank(attempts[0]), candidate_rank(attempts[1]))
 
+    def test_fixed_policy_control_survives_restart(self):
+        self.engine = Engine(self.engine.root, self.engine.command, fixed_policy=True, trials=1)
+        first = self.run_rounds(1)[0]
+        self.assertTrue(first['accepted'])
+        self.engine = Engine(self.engine.root, self.engine.command, trials=1)
+        second = self.run_rounds(1)[0]
+        self.assertTrue(second['fixed_policy'])
+        self.assertFalse(second['accepted'])
+        self.assertIn('fixed policy', second['reason'])
+        self.assertEqual(self.engine.state()['active'], first['active'])
+        with self.assertRaisesRegex(ValueError, 'fixed policy'):
+            Engine(self.engine.root, self.engine.command, fixed_policy=False)
+
     def test_different_gains_cannot_publish(self):
         from unittest.mock import patch
         from kernel.search import gain_reasons

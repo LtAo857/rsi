@@ -65,23 +65,27 @@ class SearchSettings:
         return max(self.min_edit_budget, int(self.edit_budget * self.decay ** round_number))
 
 
-def confirmed_gain(candidate, baseline, noise_floor, pruning=False,
+def confirmed_gain(*args, **kwargs):
+    return bool(gain_reasons(*args, **kwargs))
+
+
+def gain_reasons(candidate, baseline, noise_floor, pruning=False,
                    regression_tolerance=0.0, candidate_costs=None, baseline_costs=None, cost_band=.05,
                    task_pairs=None):
     """Paired normal-approximation margin, not a formal small-sample guarantee."""
     if len(candidate) != len(baseline) or not candidate:
-        return False
+        return set()
     gains = []
     for dimension in range(2):
         differences = [a[dimension] - b[dimension] for a, b in zip(candidate, baseline)]
         mean = statistics.mean(differences)
         # Preserve the strict no-observed-regression ratchet in either dimension.
         if regression_tolerance == 0 and min(differences) < 0:
-            return False
+            return set()
         margin = (1.96 * statistics.stdev(differences) / math.sqrt(len(differences))
                   if len(differences) > 1 else 0)
         if regression_tolerance and mean - margin < -regression_tolerance:
-            return False
+            return set()
         gains.append(mean > max(noise_floor, margin))
     if (not gains[0] and task_pairs is not None and len(task_pairs) >= 4
             and sum(c < b for c, b in task_pairs) == 0):
@@ -98,7 +102,8 @@ def confirmed_gain(candidate, baseline, noise_floor, pruning=False,
         margin = (1.96 * statistics.stdev(savings) / math.sqrt(len(savings))
                   if len(savings) > 1 else 0)
         cheaper = statistics.mean(savings) > max(cost_band, margin)
-    return pruning or any(gains) or cheaper
+    return {name for name, passed in (('task', gains[0]), ('repair', gains[1]),
+                                     ('cost', cheaper), ('prune', pruning)) if passed}
 
 
 def inspect_trace(output):

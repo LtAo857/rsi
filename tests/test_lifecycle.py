@@ -27,6 +27,8 @@ class LifecycleTests(unittest.TestCase):
         original_source = {name: manifest(SOURCE / name) for name in ("agent", "evolution")}
         first, second, third = self.run_rounds(3)
         self.assertTrue(first["accepted"])
+        self.assertEqual(first['gains']['shared'], ['task'])
+        self.assertEqual(second['gains']['shared'], ['repair'])
         self.assertEqual(first["baseline"], [0.5, 0.0])
         self.assertEqual(first["candidate"], [1.0, 0.0])
         self.assertEqual(first["changed"], ["agent/solver.py"])
@@ -49,6 +51,18 @@ class LifecycleTests(unittest.TestCase):
         result = self.engine.solve({"operation": "sum", "observation":
                                     '```json\n{"values":[100,-7,9]}\n```'})
         self.assertEqual(result, 102)
+
+    def test_different_gains_cannot_publish(self):
+        from unittest.mock import patch
+        from kernel.search import gain_reasons
+        base = [[.5, 1]] * 2
+        initial = gain_reasons([[.75, 1]] * 2, base, .01, candidate_costs=[130]*2, baseline_costs=[100]*2)
+        repeat = gain_reasons(base, base, .01, candidate_costs=[80]*2, baseline_costs=[100]*2)
+        with patch.object(self.engine, 'trial_reasons', side_effect=[initial, repeat]):
+            record = self.run_rounds(1)[0]
+        self.assertFalse(record['accepted'])
+        self.assertEqual(record['gains'], {'initial': ['task'], 'confirmation': ['cost'], 'shared': []})
+        self.assertEqual(record['parent'], self.engine.state()['active'])
 
     def test_confirmation_fixtures_are_separate_and_reproducible(self):
         from kernel.evaluation import confirmation_case, heldout_repair_cases, repair_case

@@ -20,7 +20,7 @@ import uuid
 
 from .backends import ModelUnavailable
 from .execution import CallLimit, run_bounded
-from .search import (TraceFailure, SearchSettings, confirmed_gain, inspect_trace, patch_stats,
+from .search import (TraceFailure, SearchSettings, gain_reasons, inspect_trace, patch_stats,
                      review_proposal, candidate_workspace)
 from .evaluation import answers_equal, confirmation_case, heldout_repair_cases, repair_case, tasks
 from .datadesk import PaginatedToolbox, Toolbox, check_answer, run_session
@@ -395,7 +395,10 @@ class Engine:
                 atomic_json(cache, {'evaluation': evaluation, 'row': row, 'artifacts': artifacts})
         return rows
 
-    def accept_trials(self, candidate, baseline, audit, new_label, old_label, pruning=False, baseline_audit=None):
+    def accept_trials(self, *args, **kwargs):
+        return bool(self.trial_reasons(*args, **kwargs))
+
+    def trial_reasons(self, candidate, baseline, audit, new_label, old_label, pruning=False, baseline_audit=None):
         base_dir = baseline_audit or audit
         def costs(label, directory, key):
             result = []
@@ -426,7 +429,7 @@ class Engine:
                 paired_ok = False
                 break
             task_pairs.extend((int(bool(a.get('ok'))), int(bool(b.get('ok')))) for a, b in zip(new_traces, old_traces))
-        return confirmed_gain(candidate, baseline, self.search.noise_floor, pruning,
+        return gain_reasons(candidate, baseline, self.search.noise_floor, pruning,
                               regression_tolerance=self.search.regression_tolerance,
                               candidate_costs=candidate_costs,
                               baseline_costs=baseline_costs,
@@ -766,15 +769,21 @@ class Engine:
                     attempt_record["candidate"] = [sum(r[d] for r in new_trials) / len(new_trials) for d in range(2)]
                     attempt_record["trials"] = {"candidate": new_trials}
                     atomic_json(attempt_audit / "evaluation.json", new)
-                    if self.accept_trials(new_trials, old_trials, attempt_audit, 'candidate-meta', 'base-meta',
-                                          evidence['search']['prune'], baseline_audit=audit):
+                    initial = self.trial_reasons(new_trials, old_trials, attempt_audit,
+                                                 'candidate-meta', 'base-meta', evidence['search']['prune'],
+                                                 baseline_audit=audit)
+                    attempt_record['gains'] = {'initial': sorted(initial)}
+                    if initial:
                         attempt_record['stage'] = 'confirmation'
                         base_confirm = self.trials(current, attempt_audit, "base-confirm-meta", number + 10010)
                         confirm = self.trials(candidate, attempt_audit, "confirm-meta", number + 10010)
                         attempt_record["trials"].update(confirmation=confirm, baseline_confirmation=base_confirm)
                         attempt_record["confirmation"] = [sum(r[d] for r in confirm) / len(confirm) for d in range(2)]
-                        if self.accept_trials(confirm, base_confirm, attempt_audit, 'confirm-meta', 'base-confirm-meta',
-                                              evidence['search']['prune']):
+                        repeated = self.trial_reasons(confirm, base_confirm, attempt_audit,
+                                                      'confirm-meta', 'base-confirm-meta', evidence['search']['prune'])
+                        attempt_record['gains'].update(confirmation=sorted(repeated),
+                                                       shared=sorted(initial & repeated))
+                        if initial & repeated:
                             version_id = self.publish(candidate)
                             # Activation readiness is checked from the published generation.
                             self.health(self.version(version_id))
@@ -796,7 +805,7 @@ class Engine:
             if attempt_record.get("reason", "").startswith(("budget exhausted", "budget exceeded", "usage unknown")):
                 break
         final = attempt_records[-1]
-        for key in ("accepted", "active", "stage", "reason", "changed", "candidate", "confirmation", "archive", "archive_error"):
+        for key in ("accepted", "active", "stage", "reason", "changed", "candidate", "confirmation", "archive", "archive_error", "gains"):
             if key in final:
                 record[key] = final[key]
         if "trials" in final:

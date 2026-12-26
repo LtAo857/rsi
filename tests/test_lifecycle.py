@@ -127,6 +127,19 @@ class LifecycleTests(unittest.TestCase):
         group = evidence['experience'][0]
         self.assertEqual((group['attempts'], group['accepted'], group['gains']), (40, 20, {'task': 20}))
 
+    def test_ranked_candidates_only_activate_one_reproducible_winner(self):
+        self.engine = Engine(self.engine.root, self.engine.command, trials=1, candidates=2, select_best=True)
+        record = self.run_rounds(1)[0]
+        attempts = record['attempts']
+        self.assertEqual(record['selected_attempt'], 0)
+        self.assertEqual([a['accepted'] for a in attempts], [True, False])
+        self.assertTrue(all(a['qualified'] for a in attempts))
+        self.assertEqual([a['focus'] for a in attempts], ['repair', 'workflow'])
+        self.assertEqual(self.engine.state()['active'], attempts[0]['source_id'])
+        from kernel.search import candidate_rank
+        attempts[1]['trials']['candidate'] = [[.9, 0]]
+        self.assertGreater(candidate_rank(attempts[0]), candidate_rank(attempts[1]))
+
     def test_different_gains_cannot_publish(self):
         from unittest.mock import patch
         from kernel.search import gain_reasons

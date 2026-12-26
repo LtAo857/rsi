@@ -38,6 +38,7 @@ class SearchSettings:
     max_output_bytes: int | None = None
     semantic_reviewer: list | None = None
     candidates: int = 1
+    select_best: bool = False
 
     def __post_init__(self):
         for name in ('trials', 'edit_budget', 'min_edit_budget', 'stagnation', 'prune_every', 'candidates'):
@@ -103,6 +104,24 @@ def gain_reasons(candidate, baseline, noise_floor, pruning=False,
         cheaper = statistics.mean(savings) > max(cost_band, margin)
     return {name for name, passed in (('task', gains[0]), ('repair', gains[1]),
                                      ('cost', cheaper), ('prune', pruning)) if passed}
+
+
+FOCUSES = {
+    'repair': 'Correct the shared root cause with a minimal change.',
+    'workflow': 'Improve how inputs, rules and tool results are checked before answering.',
+    'strategy': 'Improve planning or feedback within the required target component.',
+    'efficiency': 'Reduce unnecessary work or repeated instructions while preserving behavior.',
+    'simplify': 'Simplify an existing mechanism and remove duplication.',
+}
+
+
+def candidate_rank(attempt):
+    # Compare the weaker stage of each paired gain. Stable ties prefer earlier attempts.
+    trials = attempt['trials']
+    def gain(dimension):
+        return min(statistics.mean(c[dimension] - b[dimension] for c, b in zip(trials[new], trials[old]))
+                   for new, old in [('candidate', 'baseline'), ('confirmation', 'baseline_confirmation')])
+    return (gain(0), gain(1), 'cost' in attempt['gains']['shared'], -attempt['attempt'])
 
 
 def experiment_memory(history):

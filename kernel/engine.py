@@ -20,7 +20,7 @@ import uuid
 
 from .backends import ModelUnavailable
 from .execution import CallLimit, run_bounded
-from .search import (TraceFailure, SearchSettings, experiment_memory, gain_reasons, inspect_trace, patch_stats,
+from .search import (TraceFailure, SearchSettings, FOCUSES, candidate_rank, experiment_memory, gain_reasons, inspect_trace, patch_stats,
                      review_proposal, candidate_workspace)
 from .evaluation import answers_equal, confirmation_case, heldout_repair_cases, repair_case, tasks
 from .datadesk import PaginatedToolbox, Toolbox, check_answer, run_session
@@ -345,7 +345,8 @@ class Engine:
             audit = Path(row["audit"]) if row.get("audit") else None
             if audit and index >= len(history) - len(recent):
                 if row.get('attempts'):
-                    audit = audit / f"attempt-{row['attempts'][-1]['attempt']}"
+                    winner = next((a for a in row['attempts'] if a.get('accepted')), row['attempts'][-1])
+                    audit = audit / f"attempt-{winner['attempt']}"
                 patch = audit / "changes.patch"
                 if patch.exists():
                     row["patch"] = patch.read_text()
@@ -725,24 +726,34 @@ class Engine:
                   "workspace": "git-worktree" if self.search.worktrees else "copy",
                   "trials": {"baseline": old_trials}}
         attempt_records = []
+        rank_all = self.search.select_best and self.search.candidates > 1
         for attempt_index in range(self.search.candidates):
             attempt_audit = audit if self.search.candidates == 1 else audit / f"attempt-{attempt_index}"
             attempt_audit.mkdir(parents=True, exist_ok=True)
             attempt_record = {"attempt": attempt_index, "accepted": False}
             attempt_prompt = prompt
+            if self.search.candidates > 1:
+                focus = list(FOCUSES)[attempt_index]
+                attempt_record['focus'] = focus
+                head, sep, tail = prompt.rpartition("\nEvidence:\n")
+                attempt_prompt = (head + "\nCandidate focus (subject to all requirements): "
+                                  + FOCUSES[focus] + sep + tail)
             if attempt_records:
                 prior = [
                     {k: row[k] for k in ("attempt", "stage", "reason", "changed") if k in row}
-                    for row in attempt_records
+                    for row in attempt_records if not row.get("qualified")
                 ]
                 note = ("\nPrevious candidate attempts in this round failed:\n"
                         + json.dumps(prior, ensure_ascii=False)
                         + "\nAvoid repeating those failures while keeping all supervisor requirements.")
-                if len(attempt_prompt) + len(note) <= 100_000:
+                if prior and len(attempt_prompt) + len(note) <= 100_000:
                     head, sep, tail = attempt_prompt.rpartition("\nEvidence:\n")
                     attempt_prompt = (head + note + sep + tail) if sep else (attempt_prompt + note)
             with candidate_workspace(current, self.search.worktrees) as candidate:
                 try:
+                    if len(attempt_prompt) > 100_000:
+                        raise ValueError('candidate prompt exceeds prompt budget')
+                    (attempt_audit / 'proposal.txt').write_text(attempt_prompt)
                     attempt_record['stage'] = 'coding'
                     git_control = (candidate / ".git").read_bytes() if self.search.worktrees else None
                     self.code(candidate, attempt_prompt, attempt_audit / "coder.log")
@@ -826,18 +837,22 @@ class Engine:
                                                       'confirm-meta', 'base-confirm-meta', evidence['search']['prune'])
                         attempt_record['gains'].update(confirmation=sorted(repeated),
                                                        shared=sorted(initial & repeated))
-                        if initial & repeated:
+                        if initial & repeated and rank_all:
+                            attempt_record['trials']['baseline'] = old_trials
+                            attempt_record.update(qualified=True, source_id=candidate_id, stage='qualified')
+                            attempt_record['rank'] = candidate_rank(attempt_record)
+                        elif initial & repeated:
                             version_id = self.publish(candidate)
                             # Activation readiness is checked from the published generation.
                             self.health(self.version(version_id))
                             state.update(previous=state["active"], active=version_id)
                             attempt_record.update(accepted=True, active=version_id, stage='activated')
-                    if not attempt_record["accepted"]:
+                    if not attempt_record["accepted"] and not attempt_record.get("qualified"):
                         attempt_record["reason"] = "no confirmed improvement without regression"
                 except (ValueError, RuntimeError, subprocess.TimeoutExpired, OSError) as error:
                     attempt_record["reason"] = str(error)
                 finally:
-                    if not attempt_record['accepted']:
+                    if not attempt_record['accepted'] and not attempt_record.get('qualified'):
                         try:
                             attempt_record['archive'] = self.archive_failure(candidate, current, attempt_audit)
                         except OSError as error:
@@ -848,6 +863,17 @@ class Engine:
             if attempt_record.get("reason", "").startswith(("budget exhausted", "budget exceeded", "usage unknown")):
                 break
         final = attempt_records[-1]
+        qualified = [a for a in attempt_records if a.get('qualified')]
+        if qualified:
+            final = max(qualified, key=lambda a: a['rank'])
+            source = audit / f"attempt-{final['attempt']}" / 'candidate'
+            if identity(source) != final['source_id']:
+                raise RuntimeError('ranked candidate snapshot changed')
+            version_id = self.publish(source)
+            self.health(self.version(version_id))
+            state.update(previous=state['active'], active=version_id)
+            final.update(accepted=True, active=version_id, stage='activated')
+            record['selected_attempt'] = final['attempt']
         for key in ("accepted", "active", "stage", "reason", "changed", "candidate", "confirmation", "archive", "archive_error", "gains"):
             if key in final:
                 record[key] = final[key]

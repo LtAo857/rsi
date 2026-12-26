@@ -39,6 +39,7 @@ def main():
     run.add_argument("--coder-model", default="", help="编码模型名，Codex 留空使用本机配置")
     mode.add_argument("--demo", action="store_true", help="确定性离线演示，不调用模型")
     run.add_argument('--trials', type=int, default=2, help='每阶段配对评测次数')
+    run.add_argument('--select-best', action='store_true', help='评完预算内各候选后择优，可能增加调用')
     run.add_argument('--candidates', type=int, default=1, help='单轮复用基线最多尝试的候选数（1–5，默认 1）')
     run.add_argument('--benchmark', choices=['basic', 'advanced', 'datadesk'],
                      help='评测套件；datadesk 使用 CSV/SQL 多轮任务模型，选择后锁定')
@@ -168,7 +169,7 @@ def main():
     settings = {}
     if args.action == 'run':
         settings = {name: getattr(args, name) for name in (
-            'trials', 'candidates', 'noise_floor', 'edit_budget', 'min_edit_budget', 'decay',
+            'trials', 'candidates', 'select_best', 'noise_floor', 'edit_budget', 'min_edit_budget', 'decay',
             'stagnation', 'prune_every', 'max_calls', 'max_tokens', 'max_cost', 'worktrees', 'cache_baseline',
             'regression_tolerance', 'cost_band', 'max_call_tokens', 'max_prompt_chars', 'max_output_bytes')}
         settings['reviewer'] = (backend_command(args.reviewer_backend, 'reviewer', args.reviewer_model,

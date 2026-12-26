@@ -20,7 +20,7 @@ import uuid
 
 from .backends import ModelUnavailable
 from .execution import CallLimit, run_bounded
-from .search import (TraceFailure, SearchSettings, gain_reasons, inspect_trace, patch_stats,
+from .search import (TraceFailure, SearchSettings, experiment_memory, gain_reasons, inspect_trace, patch_stats,
                      review_proposal, candidate_workspace)
 from .evaluation import answers_equal, confirmation_case, heldout_repair_cases, repair_case, tasks
 from .datadesk import PaginatedToolbox, Toolbox, check_answer, run_session
@@ -339,9 +339,13 @@ class Engine:
         history = self.recent_history(limit=None)
         counts = {"agent": 0, "evolution": 0}
         streak = 0
-        for row in history:
+        memory = experiment_memory(history)
+        recent = history[-16:]
+        for index, row in enumerate(history):
             audit = Path(row["audit"]) if row.get("audit") else None
-            if audit:
+            if audit and index >= len(history) - len(recent):
+                if row.get('attempts'):
+                    audit = audit / f"attempt-{row['attempts'][-1]['attempt']}"
                 patch = audit / "changes.patch"
                 if patch.exists():
                     row["patch"] = patch.read_text()
@@ -354,7 +358,11 @@ class Engine:
                     counts[component] += any(p.startswith(component + "/") for p in row.get("changed", []))
         target = min(counts, key=counts.get) if streak >= self.search.stagnation else None
         number = self.state()["round"]
-        return {"history": history, "search": {
+        # Cap raw context while retaining aggregate outcomes across all rounds.
+        while recent and len(json.dumps(recent, ensure_ascii=False)) > 30000:
+            recent.pop(0)
+        return {"history": recent, "history_omitted": len(history) - len(recent),
+                "experience": memory, "search": {
             "edit_budget": self.search.budget(number), "stagnation": streak,
             "attempts": counts, "target": target,
             "prune": (number + 1) % self.search.prune_every == 0}}
@@ -670,6 +678,12 @@ class Engine:
         if strategy is not None:
             evidence['strategy'] = strategy
             atomic_json(audit / 'strategy.json', strategy)
+        selected = set(strategy['failure_ids']) if strategy else {row['id'] for row in failures}
+        problems = set()
+        for failure in failures:
+            if failure['id'] in selected:
+                findings = failure.get('trace', {}).get('diagnostics', {}).get('findings', [])
+                problems.update([item['kind'] for item in findings] or [failure['kind']])
         goal = ("Improve this system's task solver AND its self-improvement policy. "
                 "Only agent/ and evolution/ may change. Preserve solve(task) and "
                 "build_prompt(evidence, goal). Do not access the supervisor, its state, "
@@ -700,10 +714,11 @@ class Engine:
                    "Do not alter kernel, tests or Git metadata.\nEvidence:\n"
                    + json.dumps(evidence, ensure_ascii=False))
         if len(prompt) > 100_000:
-            raise RuntimeError("complete history exceeds prompt budget; use a new experiment state")
+            raise RuntimeError("current evidence exceeds prompt budget")
         (audit / "proposal.txt").write_text(prompt)
         atomic_json(audit / "evidence.json", evidence)
         record = {"type": "round", "round": number, "parent": state["active"],
+                  "problems": sorted(problems),
                   "planner_version": state["active"], "accepted": False,
                   "baseline": [sum(r[0] for r in old_trials) / len(old_trials), old_meta],
                   "audit": str(audit), "search": evidence["search"],

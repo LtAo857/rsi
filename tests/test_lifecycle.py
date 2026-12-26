@@ -114,6 +114,19 @@ class LifecycleTests(unittest.TestCase):
             (audit / f'{label}-0.tasks.json').write_text(json.dumps({'traces': traces, 'seed': 1}))
             self.assertEqual(accepted(), label == 'new' and hit == 0)
 
+    def test_experience_survives_history_trimming_and_restart(self):
+        self.engine.initialize()
+        for i in range(20):
+            self.engine.event(type='round', round=i, problems=['sql_error'], accepted=True,
+                              attempts=[{'stage': 'review', 'accepted': False},
+                                        {'stage': 'activated', 'accepted': True, 'gains': {'shared': ['task']}}])
+        self.engine.event(type='validation', round=21, problems=['heldout'])
+        evidence = Engine(self.engine.root, self.engine.command).search_evidence()
+        self.assertGreater(evidence['history_omitted'], 0)
+        self.assertEqual(len(evidence['experience']), 1)
+        group = evidence['experience'][0]
+        self.assertEqual((group['attempts'], group['accepted'], group['gains']), (40, 20, {'task': 20}))
+
     def test_different_gains_cannot_publish(self):
         from unittest.mock import patch
         from kernel.search import gain_reasons

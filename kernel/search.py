@@ -105,6 +105,29 @@ def gain_reasons(candidate, baseline, noise_floor, pruning=False,
                                      ('cost', cheaper), ('prune', pruning)) if passed}
 
 
+def experiment_memory(history):
+    """Summarize completed search attempts only, never held-out validation."""
+    groups = {}
+    for row in history:
+        if row.get('type') != 'round':
+            continue
+        for attempt in row.get('attempts') or [row]:
+            focus = attempt.get('focus', 'general')
+            for problem in row.get('problems') or ['unspecified']:
+                key = (problem, focus)
+                group = groups.setdefault(key, dict(problem=problem, focus=focus, attempts=0,
+                                                     accepted=0, stages={}, gains={}))
+                group['attempts'] += 1
+                group['accepted'] += int(bool(attempt.get('accepted')))
+                stage = attempt.get('stage', 'unknown')
+                group['stages'][stage] = group['stages'].get(stage, 0) + 1
+                if attempt.get('accepted'):
+                    for gain in attempt.get('gains', {}).get('shared', []):
+                        group['gains'][gain] = group['gains'].get(gain, 0) + 1
+                group['last_round'] = row['round']
+    return sorted(groups.values(), key=lambda g: g['last_round'], reverse=True)[:32]
+
+
 def inspect_trace(output):
     """Normalize an explicit JSONL adapter protocol; free text is not semantic evidence."""
     failures = set()

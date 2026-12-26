@@ -610,8 +610,8 @@ class EnhancementTests(unittest.TestCase):
             cand_rows = cand_eng.trials(ver2, audit, 'candidate-meta', 10)
             base_cost = json.loads((audit / 'base-meta-0.cost.json').read_text())
             cand_cost = json.loads((audit / 'candidate-meta-0.cost.json').read_text())
-            self.assertEqual(base_cost, {'tokens': 250, 'task_tokens': 200, 'meta_tokens': 50})
-            self.assertEqual(cand_cost, {'tokens': 5100, 'task_tokens': 100, 'meta_tokens': 5000})
+            self.assertEqual(base_cost, {'tokens': 250, 'task_tokens': 200, 'meta_tokens': 50, 'diagnosis_tokens': 0})
+            self.assertEqual(cand_cost, {'tokens': 5100, 'task_tokens': 100, 'meta_tokens': 5000, 'diagnosis_tokens': 0})
             # Total tokens increased (250 -> 5100), but task_tokens dropped 50% (200 -> 100).
             self.assertTrue(cand_eng.accept_trials(cand_rows, base_rows, audit, 'candidate-meta', 'base-meta'))
 

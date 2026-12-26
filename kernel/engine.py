@@ -30,7 +30,7 @@ from .datadesk_tasks import EVOLVE, HARD_EXTRA, HELDOUT_ONLY, make_split
 from .diagnostics import compact_evidence, diagnose_evaluation, task_failure_evidence
 from .ablation import apply_spec, assess_pairs, confirmed_ablation_hints, usage_delta, validate_specs
 from .isolation import clean_environment, limited_python, sandbox_command, trusted_adapter
-from .ledger import check_post_call_limits, read_usage, reserve_call, settle_call
+from .ledger import check_post_call_limits, read_usage, reserve_call, settle_call, token_breakdown
 from .semantic import review_messages, validate_review
 from .store import (REQUIRED, archive_failure as store_archive_failure, atomic_json, diff_trees,
                     file_lock, identity, manifest, validate_tree as store_validate_tree)
@@ -153,7 +153,8 @@ class Engine:
         logs.mkdir(exist_ok=True)
         fingerprint = identity(root)
         try:
-            output = self.code(root, json.dumps(messages, ensure_ascii=False),
+            role = 'diagnosis' if command is not None else 'task'
+            output = self._metered_code(role, root, json.dumps(messages, ensure_ascii=False),
                                logs / (uuid.uuid4().hex + '.log'), command=command or self.task_command)
         except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
             raise ModelUnavailable('model unavailable: ' + str(error)) from error
@@ -284,6 +285,14 @@ class Engine:
     def archive_failure(self, candidate, current, audit):
         return store_archive_failure(candidate, current, audit)
 
+    def _metered_code(self, role, *args, **kwargs):
+        previous = getattr(self, '_call_role', 'coding')
+        self._call_role = role
+        try:
+            return self.code(*args, **kwargs)
+        finally:
+            self._call_role = previous
+
     def code(self, workspace, prompt, log, command=None):
         command = command or self.command
         if not command:
@@ -295,7 +304,8 @@ class Engine:
         if self.search.max_prompt_chars is not None and len(prompt) > self.search.max_prompt_chars:
             raise RuntimeError('call prompt character limit exceeded before launch')
         usage_path = self.root / "usage.json"
-        usage = reserve_call(usage_path, self.search)
+        role = getattr(self, '_call_role', 'coding')
+        usage = reserve_call(usage_path, self.search, role)
         interrupted = None
         try:
             process = run_bounded(command, prompt, workspace, self.timeout,
@@ -315,7 +325,7 @@ class Engine:
         if process.returncode:
             trace["failures"].append("command_error")
         atomic_json(log.with_suffix(".trace.json"), trace)
-        settle_call(usage_path, usage, trace)
+        settle_call(usage_path, usage, trace, role)
         if interrupted:
             raise interrupted
         if process.returncode:
@@ -386,6 +396,9 @@ class Engine:
             usage_after = json.loads(usage_path.read_text()) if usage_path.exists() else usage_after_task
             task_tokens = (usage_after_task['tokens'] - usage_before['tokens']
                            if usage_after_task['unknown_tokens'] == usage_before['unknown_tokens'] and first is None else None)
+            split = token_breakdown(usage_before, usage_after_task)
+            if 'roles' in usage_after_task and first is None:
+                task_tokens = split['task_tokens']
             meta_tokens = (usage_after['tokens'] - usage_after_task['tokens']
                            if usage_after['unknown_tokens'] == usage_after_task['unknown_tokens'] else None)
             tokens = (usage_after['tokens'] - usage_before['tokens']
@@ -393,6 +406,7 @@ class Engine:
             atomic_json(audit / f'{label}-{i}.cost.json', {
                 'tokens': tokens,
                 'task_tokens': task_tokens,
+                'diagnosis_tokens': split['diagnosis_tokens'] if first is None else None,
                 'meta_tokens': meta_tokens,
             })
             if cache is not None:
@@ -410,20 +424,15 @@ class Engine:
 
     def trial_reasons(self, candidate, baseline, audit, new_label, old_label, pruning=False, baseline_audit=None):
         base_dir = baseline_audit or audit
-        def costs(label, directory, key):
-            result = []
-            for i in range(len(candidate)):
-                path = directory / f'{label}-{i}.cost.json'
-                result.append(json.loads(path.read_text()).get(key) if path.exists() else None)
-            return result
-        cand_task_costs = costs(new_label, audit, 'task_tokens')
-        base_task_costs = costs(old_label, base_dir, 'task_tokens')
-        use_task_costs = all(
-            type(v) in (int, float) and math.isfinite(v) and v > 0
-            for v in cand_task_costs + base_task_costs
-        )
-        candidate_costs = cand_task_costs if use_task_costs else costs(new_label, audit, 'tokens')
-        baseline_costs = base_task_costs if use_task_costs else costs(old_label, base_dir, 'tokens')
+        def costs(label, directory):
+            paths = [directory / f'{label}-{i}.cost.json' for i in range(len(candidate))]
+            return [json.loads(path.read_text()) if path.exists() else {} for path in paths]
+        new_costs = costs(new_label, audit)
+        old_costs = costs(old_label, base_dir)
+        # Historical audits recorded totals only. Never mix the two accounting schemes.
+        key = 'task_tokens' if any('task_tokens' in row for row in new_costs + old_costs) else 'tokens'
+        candidate_costs = [row.get(key) for row in new_costs]
+        baseline_costs = [row.get(key) for row in old_costs]
 
         task_pairs = []
         paired_ok = True
@@ -577,7 +586,7 @@ class Engine:
             protected = {name: (workspace / name).read_bytes() for name in case['files']
                          if name not in case['mutable']}
             try:
-                self.code(workspace, prompt, audit / (label + ".log"))
+                self._metered_code("meta", workspace, prompt, audit / (label + ".log"))
             except TraceFailure:
                 return 0.0
             if any(not (workspace / name).is_file() or (workspace / name).read_bytes() != value
@@ -616,6 +625,7 @@ class Engine:
                 and (new[0] > old[0] or new[1] > old[1]))
 
     def round(self):
+        usage_start = read_usage(self.root / "usage.json")
         state = self.recover(self.state())
         current = self.version(state["active"])
         number = state["round"]
@@ -747,7 +757,7 @@ class Engine:
                             review_prompt = json.dumps({"instruction": "Review evidence and patch. Return one JSON line with approved (boolean) and reason. Do not modify files.",
                                                         "evidence": evidence, "proposal": proposal,
                                                         "patch": patch_text})
-                            output = self.code(review_root, review_prompt, attempt_audit / "reviewer.log",
+                            output = self._metered_code("review", review_root, review_prompt, attempt_audit / "reviewer.log",
                                                command=self.search.reviewer)
                             if identity(review_root) != fingerprint:
                                 raise ValueError("reviewer modified source")
@@ -824,6 +834,7 @@ class Engine:
             record["attempts"] = attempt_records
         state["round"] += 1
         atomic_json(self.state_path, state)
+        record['costs'] = token_breakdown(usage_start, read_usage(self.root / 'usage.json'))
         atomic_json(audit / "result.json", record)
         self.event(**record)
         self.report()

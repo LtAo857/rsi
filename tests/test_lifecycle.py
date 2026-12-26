@@ -67,6 +67,27 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual(len(set(seeds)), len(seeds))
         self.assertEqual(seeds[0], trial_seed(0, 0, True))
 
+    def test_diagnosis_and_unknown_costs_cannot_win_a_trial(self):
+        from kernel.ledger import token_breakdown, read_usage
+        self.engine.initialize()
+        version = self.engine.version(self.engine.state()['active'])
+        def command(tokens):
+            return [sys.executable, '-c', 'print(' + repr(json.dumps({
+                'type': 'usage', 'input_tokens': tokens, 'output_tokens': 0,
+                'model_response': 'ok'})) + ')']
+        self.engine.task_command = command(11)
+        messages = {'system': '', 'prompt': 'test'}
+        self.engine.model_response(version, messages)
+        self.engine.model_response(version, messages, command(23))
+        costs = token_breakdown({}, read_usage(self.engine.root / 'usage.json'))
+        self.assertEqual((costs['task_tokens'], costs['diagnosis_tokens'], costs['total_tokens']), (11, 23, 34))
+        rows = [[1, 1]]
+        for task in (11, None, 0):
+            for label, total, value in [('old', 34, 11), ('new', 12, task)]:
+                (self.engine.root / f'{label}-0.cost.json').write_text(json.dumps(
+                    {'tokens': total, 'task_tokens': value}))
+            self.assertFalse(self.engine.accept_trials(rows, rows, self.engine.root, 'new', 'old'))
+
     def test_different_gains_cannot_publish(self):
         from unittest.mock import patch
         from kernel.search import gain_reasons

@@ -20,7 +20,21 @@ def read_usage(usage_path):
     return dict(EMPTY_USAGE)
 
 
-def reserve_call(usage_path, settings):
+ROLES = ('task', 'diagnosis', 'meta', 'coding', 'review')
+
+
+def token_breakdown(before, after):
+    def delta(a, b):
+        if b.get('unknown_tokens', 0) != a.get('unknown_tokens', 0):
+            return None
+        return b.get('tokens', 0) - a.get('tokens', 0)
+    result = {role + '_tokens': delta(before.get('roles', {}).get(role, {}),
+                                     after.get('roles', {}).get(role, {})) for role in ROLES}
+    result['total_tokens'] = delta(before, after)
+    return result
+
+
+def reserve_call(usage_path, settings, role=None):
     """Check configured budgets and reserve an invocation before process launch."""
     usage = read_usage(usage_path)
     for limit, key in ((settings.max_calls, "calls"),
@@ -32,6 +46,9 @@ def reserve_call(usage_path, settings):
             (settings.max_cost is not None and usage["unknown_cost"])):
         raise RuntimeError("usage unknown; cannot enforce configured budget")
     # Reserve before launching: a crash or timeout cannot erase a paid invocation.
+    if role:
+        bucket = usage.setdefault('roles', {}).setdefault(role, {'tokens': 0, 'unknown_tokens': 0})
+        bucket['unknown_tokens'] += 1
     usage["calls"] += 1
     usage["unknown_tokens"] += 1
     usage["unknown_cost"] += 1
@@ -39,8 +56,12 @@ def reserve_call(usage_path, settings):
     return usage
 
 
-def settle_call(usage_path, usage, trace):
+def settle_call(usage_path, usage, trace, role=None):
     """Reconcile reported tokens/cost from a completed trace into the ledger."""
+    if role and trace['tokens'] is not None:
+        bucket = usage['roles'][role]
+        bucket['tokens'] += trace['tokens']
+        bucket['unknown_tokens'] -= 1
     for key, missing in (("tokens", "unknown_tokens"), ("cost_usd", "unknown_cost")):
         if trace[key] is not None:
             usage[key] += trace[key]

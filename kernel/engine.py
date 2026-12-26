@@ -40,6 +40,14 @@ SOURCE = Path(__file__).resolve().parents[1]
 WORKER = Path(__file__).with_name("worker.py")
 
 
+def trial_seed(round_number, trial, confirmation):
+    # Cantor-pair the round and trial block. Reserve two bits for stage and parity.
+    block, parity = divmod(trial, 2)
+    diagonal = round_number + block
+    pair = diagonal * (diagonal + 1) // 2 + block
+    return 10**12 + 4 * pair + 2 * int(confirmation) + parity
+
+
 class Engine:
     def __init__(self, state_dir, command=None, timeout=300, task_command=None, benchmark=None, datadesk_size=None, host_sandbox=None, **settings):
         self.root = Path(state_dir).resolve()
@@ -341,15 +349,16 @@ class Engine:
             "attempts": counts, "target": target,
             "prune": (number + 1) % self.search.prune_every == 0}}
 
-    def trials(self, root, audit, label, seed, first=None):
+    def trials(self, root, audit, label, seed, first=None, *, confirmation=False):
         rows = []
         for i in range(self.search.trials):
+            data_seed = trial_seed(seed, i, confirmation)
             cache = None
             if self.search.cache_baseline and label == 'base-meta':
                 # Initial baseline only: confirmation and candidate trials stay fresh.
                 # Hash the environment, never write its credential values to disk.
                 context = [identity(root), self.benchmark, self.datadesk_size, self.host_sandbox,
-                           self.search.semantic_reviewer, seed + i, self.command,
+                           self.search.semantic_reviewer, data_seed, self.command,
                            self.task_command, self.timeout, sys.version,
                            sorted(os.environ.items()),
                            [(path.name, hashlib.sha256(path.read_bytes()).hexdigest())
@@ -367,11 +376,12 @@ class Engine:
                     continue
             usage_path = self.root / 'usage.json'
             usage_before = json.loads(usage_path.read_text()) if usage_path.exists() else {'tokens':0, 'unknown_tokens':0}
-            evaluation = first if i == 0 and first is not None else self.score(root, seed + i)
+            evaluation = first if i == 0 and first is not None else self.score(root, data_seed)
+            evaluation = dict(evaluation, seed=data_seed) if first is None or i else evaluation
             atomic_json(audit / f'{label}-{i}.tasks.json', evaluation)
             usage_after_task = json.loads(usage_path.read_text()) if usage_path.exists() else usage_before
             row = [evaluation['score'], self.meta_probe(root, audit, f'{label}-{i}',
-                                                       case_index=seed + i)]
+                                                       case_index=data_seed)]
             rows.append(row)
             usage_after = json.loads(usage_path.read_text()) if usage_path.exists() else usage_after_task
             task_tokens = (usage_after_task['tokens'] - usage_before['tokens']
@@ -611,7 +621,7 @@ class Engine:
         number = state["round"]
         audit = self.root / "rounds" / f"{number:04d}-{uuid.uuid4().hex[:8]}"
         audit.mkdir(parents=True)
-        old_trials = self.trials(current, audit, "base-meta", number + 10)
+        old_trials = self.trials(current, audit, "base-meta", number)
         old = json.loads((audit / 'base-meta-0.tasks.json').read_text())
         old_meta = sum(row[1] for row in old_trials) / len(old_trials)
         base_evaluations = [json.loads((audit / f'base-meta-{i}.tasks.json').read_text())
@@ -764,7 +774,7 @@ class Engine:
                     attempt_record["changed"] = [p for p in sorted(set(before) | set(after))
                                                  if before.get(p) != after.get(p)]
                     attempt_record['stage'] = 'candidate_evaluation'
-                    new_trials = self.trials(candidate, attempt_audit, "candidate-meta", number + 10)
+                    new_trials = self.trials(candidate, attempt_audit, "candidate-meta", number)
                     new = json.loads((attempt_audit / 'candidate-meta-0.tasks.json').read_text())
                     attempt_record["candidate"] = [sum(r[d] for r in new_trials) / len(new_trials) for d in range(2)]
                     attempt_record["trials"] = {"candidate": new_trials}
@@ -775,8 +785,8 @@ class Engine:
                     attempt_record['gains'] = {'initial': sorted(initial)}
                     if initial:
                         attempt_record['stage'] = 'confirmation'
-                        base_confirm = self.trials(current, attempt_audit, "base-confirm-meta", number + 10010)
-                        confirm = self.trials(candidate, attempt_audit, "confirm-meta", number + 10010)
+                        base_confirm = self.trials(current, attempt_audit, "base-confirm-meta", number, confirmation=True)
+                        confirm = self.trials(candidate, attempt_audit, "confirm-meta", number, confirmation=True)
                         attempt_record["trials"].update(confirmation=confirm, baseline_confirmation=base_confirm)
                         attempt_record["confirmation"] = [sum(r[d] for r in confirm) / len(confirm) for d in range(2)]
                         repeated = self.trial_reasons(confirm, base_confirm, attempt_audit,

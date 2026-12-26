@@ -38,6 +38,14 @@ class LifecycleTests(unittest.TestCase):
             return json.loads((audit / (label + '-0.case.json')).read_text())['name']
         self.assertNotEqual(case('base-meta'), case('base-confirm-meta'))
         self.assertEqual(case('base-confirm-meta'), case('confirm-meta'))
+        def seeds(record, label):
+            return [json.loads(p.read_text())['seed'] for p in
+                    sorted(Path(record['audit']).glob(label + '-*.tasks.json'))]
+        self.assertEqual(seeds(first, 'base-meta'), seeds(first, 'candidate-meta'))
+        self.assertEqual(seeds(first, 'base-confirm-meta'), seeds(first, 'confirm-meta'))
+        all_seeds = [seed for row in (first, second) for label in ('base-meta', 'base-confirm-meta')
+                     for seed in seeds(row, label)]
+        self.assertEqual(len(set(all_seeds)), 8)
         self.assertEqual(second["planner_version"], first["active"])
         self.assertEqual(second["changed"], ["evolution/policy.py"])
         self.assertEqual(second["confirmation"], [1.0, 1.0])
@@ -51,6 +59,13 @@ class LifecycleTests(unittest.TestCase):
         result = self.engine.solve({"operation": "sum", "observation":
                                     '```json\n{"values":[100,-7,9]}\n```'})
         self.assertEqual(result, 102)
+
+    def test_round_seeds_do_not_overlap_when_trials_change(self):
+        from kernel.engine import trial_seed
+        seeds = [trial_seed(r, i, stage) for r in range(30)
+                 for i in range(r + 1) for stage in (True, False)]
+        self.assertEqual(len(set(seeds)), len(seeds))
+        self.assertEqual(seeds[0], trial_seed(0, 0, True))
 
     def test_different_gains_cannot_publish(self):
         from unittest.mock import patch

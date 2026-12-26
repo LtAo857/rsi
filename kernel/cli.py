@@ -237,6 +237,7 @@ def main():
             result = {'active':state['active'], 'evaluation':engine.score(
                 engine.version(state['active']), args.seed, heldout=args.split == 'heldout')}
             from .engine import atomic_json
+            result['evaluation'].update(seed=args.seed, split=args.split)
             atomic_json(engine.root / 'evaluation.json', result)
         elif args.action == "heldout":
             # Heldout results are not added to the proposal history.

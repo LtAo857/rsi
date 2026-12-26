@@ -153,6 +153,28 @@ class LifecycleTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'fixed policy'):
             Engine(self.engine.root, self.engine.command, fixed_policy=False)
 
+    def test_metrics_and_comparison_require_current_matching_evidence(self):
+        from kernel.reporting import compare_states, summarize_state
+        import shutil
+        self.engine.initialize()
+        root = self.engine.root
+        active = self.engine.state()['active']
+        self.engine.event(type='round', round=0, accepted=False, attempts=[{}, {}], costs={'total_tokens': 500})
+        (root / 'validation.json').write_text(json.dumps({'active_version': active, 'baseline_version': active,
+                                                        'baseline_score': .5, 'active_score': .5}))
+        metrics = summarize_state(root)['metrics']
+        self.assertEqual(metrics['attempts'], 2)
+        self.assertEqual(metrics['gain_per_million_round_tokens'], 0)
+        other = root.parent / 'other'
+        shutil.copytree(root, other)
+        def evaluate(path, score, seed, version=active):
+            (path / 'evaluation.json').write_text(json.dumps({'active': version, 'evaluation':
+                {'score': score, 'split': 'heldout', 'seed': seed, 'traces': [{}]}}))
+        evaluate(root, .5, 1)
+        for version, seed, expected in [('stale', 1, None), (active, 2, None), (active, 1, .25)]:
+            evaluate(other, .75, seed, version)
+            self.assertEqual(compare_states(root, other)['comparison']['score_delta'], expected)
+
     def test_different_gains_cannot_publish(self):
         from unittest.mock import patch
         from kernel.search import gain_reasons

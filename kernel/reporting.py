@@ -47,10 +47,24 @@ def summarize_state(state_dir):
     rounds = []
     rejected_reasons = Counter()
     diagnostic_counts = Counter()
+    attempts = 0
+    evaluated = regressions = 0
     for row in history:
         if row.get("type") != "round":
             continue
+        candidates = row.get('attempts') or [row]
+        attempts += len(candidates)
+        for attempt in candidates:
+            trials = attempt.get('trials', {})
+            baseline = row.get('trials', {}).get('baseline', [])
+            scores = trials.get('candidate', [])
+            if scores and len(scores) == len(baseline):
+                evaluated += 1
+                regressions += int(any(min(c[0]-b[0], c[1]-b[1]) < 0 for c, b in zip(scores, baseline)))
         rounds.append({
+            "attempt_count": len(candidates),
+            "parent": row.get('parent'), "active": row.get('active'),
+            "costs": row.get('costs', {}), "gains": row.get('gains', {}),
             "round": row.get("round"),
             "planner_version": row.get("planner_version"),
             "baseline": row.get("baseline"),
@@ -99,7 +113,26 @@ def summarize_state(state_dir):
                 for v in ablation.get("variants", []) if isinstance(v, dict)
             ],
         }
+    accepted = [r for r in rounds if r['accepted']]
+    totals = [r['costs'].get('total_tokens') for r in rounds]
+    round_tokens = sum(totals) if totals and None not in totals else None
+    validation = _load_json(root / 'validation.json')
+    initial = next((r.get('active') for r in history if r.get('type') == 'initialized'), None)
+    gain = None
+    if (validation and initial and validation.get('baseline_version') == initial
+            and validation.get('active_version') == state.get('active')):
+        gain = validation['active_score'] - validation['baseline_score']
     return {
+        "metrics": {
+            "attempts": attempts,
+            "acceptance_rate": len(accepted) / attempts if attempts else None,
+            "evaluated_candidates": evaluated,
+            "observed_trial_regression_rate": regressions / evaluated if evaluated else None,
+            "rounds_per_activation": len(rounds) / len(accepted) if accepted else None,
+            "round_tokens": round_tokens,
+            "validated_task_gain": gain,
+            "gain_per_million_round_tokens": gain * 1_000_000 / round_tokens if gain is not None and round_tokens else None,
+        },
         "state_dir": str(root),
         "active": state.get("active"),
         "previous": state.get("previous"),
@@ -124,19 +157,22 @@ def summarize_state(state_dir):
 def compare_states(state_a, state_b):
     """Read-only comparison of two RSI state directories."""
     left, right = summarize_state(state_a), summarize_state(state_b)
-    def score_of(summary):
-        ev = summary.get("latest_evaluation")
-        if ev and ev.get("score") is not None:
-            return ev["score"]
-        if summary["rounds"]:
-            last = summary["rounds"][-1]
-            return last["baseline"][0] if last.get("baseline") else None
-        return None
-    left_score, right_score = score_of(left), score_of(right)
+    def evaluation_key(summary):
+        ev = summary.get('latest_evaluation')
+        if (not ev or ev['active'] != summary['active'] or ev['score'] is None
+                or ev['seed'] is None or ev['split'] is None):
+            return None
+        runtime = summary['runtime']
+        return (runtime['benchmark'], runtime['datadesk_size'], ev['seed'], ev['split'], ev['tasks'])
+    key = evaluation_key(left)
+    matched = key is not None and key == evaluation_key(right)
+    score_delta = (right['latest_evaluation']['score'] - left['latest_evaluation']['score']
+                   if matched else None)
     left_usage, right_usage = left["usage"], right["usage"]
     tokens_delta = (
         right_usage["tokens"] - left_usage["tokens"]
-        if left_usage.get("unknown_tokens", 0) == 0 and right_usage.get("unknown_tokens", 0) == 0
+        if not any(u.get('unknown_tokens') or u.get('acknowledged_unknown_tokens')
+                   for u in (left_usage, right_usage))
         else None
     )
     return {
@@ -147,7 +183,8 @@ def compare_states(state_a, state_b):
             "same_runtime": left["runtime"] == right["runtime"],
             "rounds_delta": right["rounds_completed"] - left["rounds_completed"],
             "accepted_rounds_delta": right["accepted_rounds"] - left["accepted_rounds"],
-            "score_delta": (right_score - left_score) if (left_score is not None and right_score is not None) else None,
+            "matched_evaluation": matched,
+            "score_delta": score_delta,
             "calls_delta": right_usage.get("calls", 0) - left_usage.get("calls", 0),
             "tokens_delta": tokens_delta,
         },

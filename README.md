@@ -296,6 +296,8 @@ python3 -m kernel --state .rsi-sandbox init --host-sandbox macos
 
 ## 功能与验证状态
 
+- [x] report 汇总候选接受率、初评逐 trial 退步候选比例、每次激活轮数、独立 validate 增益与每百万进化轮 token 收益。compare 仅对当前版本、相同套件、规模、种子、分区及题量的 evaluate 结果计算分差。离线测试覆盖过期和错配数据，模型与预算仍需另行核对。
+
 - [x] 固定策略对照组已通过离线重启与拒绝策略修改测试。用新目录运行 python -m kernel --state control run --demo --fixed-policy，再用另一个新目录去掉 --fixed-policy。真实对照应统一模型、种子、轮次、预算和留出评测，离线脚本只验证机制。
 
 - [x] 多候选依次提示根因修复、流程、规划、效率与简化方向，默认首个通过即停。可选 --candidates 3 --select-best 在预算内择优，依次比较两阶段较小的任务增益、修复增益、是否稳定降本，平局取较早候选。离线测试覆盖并列选版与单次激活。该选项可增加调用量。

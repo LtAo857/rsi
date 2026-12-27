@@ -19,6 +19,7 @@ def main():
     report = sub.add_parser('report', help='只读汇总状态目录的轮次、诊断与用量，不修改状态')
     report.add_argument('--html', action='store_true', help='将独立 HTML 报告输出到标准输出')
     compare = sub.add_parser('compare', help='只读比较两个状态目录的评测、轮次与用量')
+    compare.add_argument('--html', action='store_true', help='离线双实验对比页面')
     compare.add_argument('left', help='基准状态目录')
     compare.add_argument('right', help='对比状态目录')
     ablate = sub.add_parser('ablate', help='在独立副本中逐机制消融，仅生成诊断报告')
@@ -160,6 +161,10 @@ def main():
         from .reporting import compare_states
         try:
             result = compare_states(args.left, args.right)
+            if args.html:
+                from .dashboard import render_comparison
+                print(render_comparison(result))
+                return
         except (OSError, ValueError) as error:
             parser.error(str(error))
         print(json.dumps(result, ensure_ascii=False, indent=2))

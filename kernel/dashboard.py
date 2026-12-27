@@ -82,3 +82,60 @@ summary{{cursor:pointer;color:#097969}}p,td{{overflow-wrap:anywhere}}details{{ma
 <th>候选任务 / 修复</th><th>轮次 token</th><th>展开查看依据</th></tr></thead>
 <tbody>{''.join(rows)}</tbody></table></main>
 <p>横线表示缺少可用数据。离线演示使用预设补丁，不能证明自主改进。</p></html>"""
+
+
+def lineage(summary):
+    arms = {}
+    for candidate in summary['qualified_candidates']:
+        arms.setdefault(candidate['round'], []).append(candidate)
+    lines = []
+    for row in summary['rounds']:
+        parent = text((row['parent'] or '')[:10])
+        items = []
+        for arm in arms.get(row['round'], []):
+            label = '已激活' if arm['selected'] else '可分支'
+            items.append(f"<li>候选 {text(arm['attempt'])} · {text(arm['source'][:10])} · {label}</li>")
+        if not items:
+            items.append('<li>' + (text(row['active'][:10]) if row['accepted'] and row['active'] else '保留原版') + '</li>')
+        lines.append(f"<li>轮次 {text(row['round'])} · {parent}<ul>{''.join(items)}</ul></li>")
+    return '<ol>' + ''.join(lines) + '</ol>' if lines else '<p>暂无轮次</p>'
+
+
+def render_comparison(result):
+    comparison = result['comparison']
+    left, right = result['left'], result['right']
+    status = '逐轮配置一致' if comparison['matched_experiment'] else '实验配置不同或记录不足'
+    delta = comparison['score_delta']
+    headline = f'右侧得分 {delta*100:+.1f} 个百分点' if delta is not None else '评测未配对，暂不计算分差'
+    panels = []
+    for label, arm in [('A', left), ('B', right)]:
+        mode = '固定策略' if arm['runtime']['fixed_policy'] else '可变策略'
+        m = arm['metrics']
+        ev = arm.get('latest_evaluation') or {}
+        score = percent(ev.get('score')) if ev.get('active') == arm['active'] else '—'
+        panels.append(f"""<section><h2>{label}　{mode}</h2>
+<p>{text(arm['runtime']['benchmark'])} · {text(arm['runtime']['datadesk_size'])} ·
+<code>{text(arm['active'][:12])}</code></p>
+<dl><dt>当前评测得分</dt><dd>{score}</dd><dt>分区 / 种子</dt>
+<dd>{text(ev.get('split'))} / {text(ev.get('seed'))}</dd>
+<dt>候选接受率</dt><dd>{percent(m['acceptance_rate'])}</dd>
+<dt>进化轮 token</dt><dd>{text(m['round_tokens'])}</dd>
+<dt>独立验证增益</dt><dd>{percent(m['validated_task_gain'])}</dd></dl>
+<h3>各轮初评基线</h3>{chart(arm['rounds'])}
+<details open><summary>版本与候选</summary>{lineage(arm)}</details>
+<details><summary>未激活原因</summary>{bars(arm['rejected_reasons'])}</details></section>""")
+    return f"""<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RSI 实验对比</title><style>
+body{{background:#f4f7f4;color:#153c38;font:16px/1.55 system-ui;max-width:1260px;margin:auto;padding:3vw}}
+header{{border-top:5px solid #16685a;padding-top:16px}}h1,h2{{margin:8px 0}}
+main{{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}}
+section{{padding:24px;border:1px solid #dae3de;border-radius:12px;background:white;overflow-wrap:anywhere}}
+dl{{display:grid;grid-template-columns:1fr 1fr}}dd{{text-align:right;margin:0;font-weight:bold}}
+dd,dt,details{{border-top:1px solid #e2eae6;padding:9px 0}}svg{{width:100%;fill:#395854;font-size:19px}}
+summary{{cursor:pointer;font-weight:bold}}li{{margin:6px 0}}ol{{list-style:none;padding:0}}
+ul{{border-left:2px solid #b0ccc3;list-style:none;padding-left:18px}}@media(max-width:760px){{main{{grid-template-columns:1fr}}}}
+</style><header>RSI　/　实验对比　·　{status}<h1>{headline}</h1>
+<p><b style="color:#097969">● 任务能力</b>　<b style="color:#a64d20">● 修复能力</b>　各轮输入可能不同，曲线仅供诊断。</p></header>
+<main>{''.join(panels)}</main><p>评测配对只核对评测条件。逐轮配置允许固定策略开关不同，无法识别远端模型静默更新。
+离线演示使用预设补丁，不能证明自主改进。</p></html>"""

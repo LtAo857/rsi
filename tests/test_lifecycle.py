@@ -356,6 +356,22 @@ class LifecycleTests(unittest.TestCase):
         self.assertLessEqual(len(json.dumps(evidence['history'])), 30000)
         self.assertEqual(evidence['history'][-1]['round'], 199)
 
+    def test_comparison_dashboard_suppresses_unmatched_delta(self):
+        from kernel.dashboard import render_comparison
+        from kernel.reporting import compare_states
+        self.engine.initialize()
+        self.engine.event(type='round', round=0, accepted=False, baseline=[.5, 1],
+                          reason='<bad>', attempts=[dict(qualified=True, source_id='abc',
+                          gains={'shared': ['task']}, accepted=False, attempt=1)])
+        report = compare_states(self.engine.root, self.engine.root)
+        page = render_comparison(report)
+        self.assertIn('暂不计算分差', page)
+        self.assertIn('可分支', page)
+        self.assertNotIn('<bad>', page)
+        self.assertEqual(page.count('<svg'), 2)
+        report['comparison']['score_delta'] = .125
+        self.assertIn('+12.5 个百分点', render_comparison(report))
+
     def test_different_gains_cannot_publish(self):
         from unittest.mock import patch
         from kernel.search import gain_reasons

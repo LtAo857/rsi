@@ -372,6 +372,63 @@ class LifecycleTests(unittest.TestCase):
         report['comparison']['score_delta'] = .125
         self.assertIn('+12.5 个百分点', render_comparison(report))
 
+    def test_elites_merge_retest_and_resume(self):
+        class Fixture(Engine):
+            def score(self, root, seed, heldout=False):
+                rows = [dict(task={'id': i}, ok=(root / 'agent' / name).exists())
+                        for i, name in enumerate(('a.md', 'b.md'))]
+                return dict(traces=rows, score=sum(r['ok'] for r in rows)/2)
+            def meta_probe(self, *args, **kwargs):
+                return 1
+            def code(self, workspace, prompt, log, command=None):
+                name = 'agent/a.md' if log.parent.name == 'attempt-0' else 'agent/b.md'
+                (workspace / name).write_text(name)
+                change = dict(files=[name], failure_id='task-0', cause='test', expected_effect='fix', validation='test')
+                (workspace / '.rsi-proposal.json').write_text(json.dumps(dict(analysis='test', changes=[change])))
+        def restart():
+            return Fixture(self.engine.root, self.engine.command, trials=1, candidates=2, elite_count=2)
+        self.engine = restart()
+        row = self.run_rounds(1)[0]
+        self.assertEqual(row['selected_attempt'], 2)
+        self.assertEqual(row['confirmation'], [1, 1])
+        self.assertEqual(len(row['attempts'][2]['parents']), 2)
+        self.assertEqual(len(self.engine.state()['elites']), 1)
+        self.engine = restart()
+        second = self.run_rounds(1)[0]
+        self.assertEqual(second['attempts'][1]['branch_parent'], row['elite_ids'][1])
+        self.assertFalse(second['accepted'])
+
+        # A promising combination can still lose on confirmation. Keep the
+        # strongest qualified single edit and do not retain the failed merge.
+        class Regressing(Fixture):
+            def score(self, root, seed, heldout=False):
+                result = super().score(root, seed, heldout)
+                if result['score'] == 1 and seed % 4 >= 2:
+                    for item in result['traces']:
+                        item['ok'] = False
+                    result['score'] = 0
+                return result
+        self.engine = Regressing(Path(self.temp.name) / 'rejected', self.engine.command,
+                                 trials=1, candidates=2, elite_count=2)
+        rejected = self.run_rounds(1)[0]
+        merge = rejected['attempts'][2]
+        self.assertEqual(merge['gains']['initial'], ['task'])
+        self.assertEqual(merge['gains']['shared'], [])
+        self.assertNotIn(merge['source_id'], rejected['elite_ids'])
+        self.assertEqual(rejected['selected_attempt'], 0)
+
+    def test_three_way_merge_rejects_conflict_and_preserves_separate_hunks(self):
+        from kernel.portfolio import combine
+        base, left, right = [Path(self.temp.name) / n for n in ('base', 'left', 'right')]
+        for p in (base, left, right):
+            p.mkdir()
+        for p, first, last in [(base, 'a', 'b'), (left, 'A', 'b'), (right, 'a', 'B')]:
+            (p/'x').write_text(first + chr(10) + 'middle' + chr(10) + last + chr(10))
+        self.assertEqual(combine(base, left, right)['x'].splitlines(), [b'A', b'middle', b'B'])
+        (right/'x').write_text('conflict')
+        with self.assertRaises(ValueError):
+            combine(base, left, right)
+
     def test_different_gains_cannot_publish(self):
         from unittest.mock import patch
         from kernel.search import gain_reasons

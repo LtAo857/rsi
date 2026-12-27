@@ -40,6 +40,7 @@ class SearchSettings:
     semantic_reviewer: list | None = None
     candidates: int = 1
     select_best: bool = False
+    elite_count: int = 0
     deduplicate: bool = False
 
     def __post_init__(self):
@@ -49,6 +50,8 @@ class SearchSettings:
                 raise ValueError(name + ' must be a positive integer')
         if self.max_trials is not None and (type(self.max_trials) is not int or self.max_trials < self.trials):
             raise ValueError('max_trials must be an integer >= trials')
+        if type(self.elite_count) is not int or not (self.elite_count == 0 or 2 <= self.elite_count <= self.candidates):
+            raise ValueError('elite_count must be 0 or between 2 and candidates')
         if self.candidates > 5:
             raise ValueError('candidates must be in [1, 5]')
         if self.min_edit_budget > self.edit_budget:

@@ -19,6 +19,7 @@ import time
 import uuid
 
 from .backends import ModelUnavailable
+from .portfolio import elites, snapshot, merge_plan, materialize
 from .evidence import fingerprint, stamp, verified_pairs
 from .execution import CallLimit, run_bounded
 from .search import (TraceFailure, SearchSettings, FOCUSES, related_edits, candidate_rank, experiment_memory, gain_reasons, inspect_trace, patch_stats,
@@ -332,6 +333,8 @@ class Engine:
                 raise RuntimeError("fallback generation hash mismatch") from error
             self.health(root)
             failed = state["active"]
+            state.pop('elites', None)
+            state.pop('elite_parent', None)
             state.update(active=previous, previous=None)
             self._commit_state(state, dict(type="rollback", failed=failed, active=previous, reason=str(error)))
         return state
@@ -817,13 +820,32 @@ class Engine:
                   "trials": {"baseline": old_trials}}
         evaluated_sources = {}
         attempt_records = []
-        rank_all = self.search.select_best and self.search.candidates > 1
-        for attempt_index in range(self.search.candidates):
+        width = self.search.elite_count
+        rank_all = bool(width) or (self.search.select_best and self.search.candidates > 1)
+        parents = [current]
+        if width and state.get('elite_parent') == state['active']:
+            for ref in state.get('elites', [])[:width-1]:
+                try:
+                    parents.append(snapshot(self.root, ref))
+                except (ValueError, OSError) as error:
+                    record.setdefault('skipped_elites', []).append(str(error))
+        for attempt_index in range(self.search.candidates + int(bool(width))):
+            plan = None
+            parent = parents[attempt_index] if attempt_index < len(parents) else current
+            if attempt_index == self.search.candidates:
+                plan = merge_plan(self.root, audit, current, elites(attempt_records, width))
+                if not plan:
+                    record['merge'] = 'no compatible distinct elite pair'
+                    break
             attempt_audit = audit if self.search.candidates == 1 else audit / f"attempt-{attempt_index}"
             attempt_audit.mkdir(parents=True, exist_ok=True)
             attempt_record = {"attempt": attempt_index, "accepted": False}
             attempt_prompt = prompt
-            if self.search.candidates > 1:
+            if plan:
+                attempt_record.update(focus='merge', parents=[a['source_id'] for a in plan[0]])
+                record['merge'] = attempt_index
+            elif self.search.candidates > 1:
+                attempt_record['branch_parent'] = identity(parent)
                 focus = list(FOCUSES)[attempt_index]
                 attempt_record['focus'] = focus
                 head, sep, tail = prompt.rpartition("\nEvidence:\n")
@@ -840,14 +862,23 @@ class Engine:
                 if prior and len(attempt_prompt) + len(note) <= 100_000:
                     head, sep, tail = attempt_prompt.rpartition("\nEvidence:\n")
                     attempt_prompt = (head + note + sep + tail) if sep else (attempt_prompt + note)
-            with candidate_workspace(current, self.search.worktrees) as candidate:
+            if parent != current:
+                head, sep, tail = attempt_prompt.rpartition("\nEvidence:\n")
+                attempt_prompt = (head + "\nYou start from an elite branch. Explain ALL final changes relative "
+                                  "to the active baseline, including inherited edits. Starting diff:\n"
+                                  + diff_trees(current, parent) + sep + tail)
+            with candidate_workspace(parent, self.search.worktrees) as candidate:
                 try:
                     if len(attempt_prompt) > 100_000:
                         raise ValueError('candidate prompt exceeds prompt budget')
                     (attempt_audit / 'proposal.txt').write_text(attempt_prompt)
                     attempt_record['stage'] = 'coding'
                     git_control = (candidate / ".git").read_bytes() if self.search.worktrees else None
-                    self.code(candidate, attempt_prompt, attempt_audit / "coder.log")
+                    if plan:
+                        attempt_record['stage'] = 'merge'
+                        atomic_json(candidate / '.rsi-proposal.json', materialize(plan, candidate, audit))
+                    else:
+                        self.code(candidate, attempt_prompt, attempt_audit / "coder.log")
                     attempt_record['stage'] = 'proposal_validation'
                     if self.search.worktrees:
                         if (candidate / ".git").read_bytes() != git_control:
@@ -874,7 +905,7 @@ class Engine:
                     source_id = identity(candidate)
                     attempt_record.update(source_id=source_id,
                                           proposed_effect=proposal['changes'][0]['expected_effect'][:300])
-                    if self.search.deduplicate and source_id in evaluated_sources:
+                    if (self.search.deduplicate or plan) and source_id in evaluated_sources:
                         attempt_record.update(stage='duplicate', duplicate_of=evaluated_sources[source_id])
                         raise ValueError('identical candidate already evaluated this round')
                     # Cheap deterministic gates precede potentially paid model review.
@@ -985,6 +1016,14 @@ class Engine:
                               len(record['trials']['baseline']) for d in range(2)]
         if self.search.candidates > 1:
             record["attempts"] = attempt_records
+        state.pop('elite_parent', None)
+        state.pop('elites', None)
+        if width:
+            chosen = elites(attempt_records, width)
+            record['elite_ids'] = [a['source_id'] for a in chosen]
+            state['elite_parent'] = state['active']
+            state['elites'] = [dict(audit=str(audit), attempt=a['attempt'], source_id=a['source_id'])
+                               for a in chosen if a['source_id'] != state['active']]
         state["round"] += 1
         record['costs'] = token_breakdown(usage_start, read_usage(self.root / 'usage.json'))
         self._commit_state(state, record)
@@ -1082,6 +1121,8 @@ class Engine:
         old_active = state["active"]
         if old_active == version_id:
             return {"active": version_id, "previous": state.get("previous"), "changed": False}
+        state.pop('elites', None)
+        state.pop('elite_parent', None)
         state.update(previous=old_active, active=version_id)
         self._commit_state(state, dict(type="manual_rollback", failed=old_active, active=version_id))
         return {"active": version_id, "previous": old_active, "changed": True}

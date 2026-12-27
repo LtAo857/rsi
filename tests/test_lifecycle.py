@@ -429,6 +429,45 @@ class LifecycleTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             combine(base, left, right)
 
+    def test_focus_schedule_weights_confirmed_local_results_and_explores(self):
+        from kernel.search import focus_schedule
+        trials = dict(candidate=[[1, 1]], baseline=[[0, 1]],
+                      confirmation=[[1, 1]], baseline_confirmation=[[0, 1]])
+        sample = dict(type='round', focus_context='ctx', problems=['sql'], focus='workflow',
+                      accepted=True, gains={'shared': ['task']}, stage='activated',
+                      coding_tokens=50, trials=trials, attempt=0)
+        rows = [sample, dict(sample, focus='repair', coding_tokens=500),
+                dict(sample, focus='strategy', stage='coding'), dict(sample, focus='merge'),
+                dict(sample, focus='repair', problems=['other']), dict(sample, focus_context='unrelated'),
+                dict(sample, focus='simplify', type='validation')]
+        decision = focus_schedule(rows, {'sql'}, 'ctx', 1)
+        self.assertEqual(decision['order'][0], 'workflow')
+        self.assertEqual(decision['median_coding_tokens'], 275)
+        self.assertEqual(sum(s['samples'] for s in decision['stats'].values()), 2)
+        self.assertEqual(len(set(decision['order'])), 5)
+        self.assertNotIn(focus_schedule(rows, {'sql'}, 'ctx', 4)['order'][0], ['workflow', 'repair'])
+        self.assertIsNone(focus_schedule(rows+[dict(sample, coding_tokens=None)], {'sql'}, 'ctx', 1)
+                          ['median_coding_tokens'])
+
+    def test_dynamic_direction_changes_real_single_candidate_prompt(self):
+        self.engine = Engine(self.engine.root, self.engine.command, trials=1, adaptive_focus=True)
+        with self.assertRaises(ValueError):
+            Engine(self.engine.root, fixed_policy=True, adaptive_focus=True)
+        first = self.run_rounds(1)[0]
+        self.assertEqual(first['focus'], 'repair')
+        from kernel.search import focus_schedule
+        replay = focus_schedule(self.engine.recent_history(), first['problems'], first['focus_context'], 1)
+        self.assertGreater(replay['stats']['repair']['value'], .2)
+        # Use the same context as the next repair failure, without leaking validation results.
+        self.engine.event(type='round', round=0, accepted=False, stage='proposal_validation',
+                          focus='repair', problems=['repair_failure'], focus_context=first['focus_context'],
+                          planner_version=first['active'], baseline=[1, 0])
+        self.engine = Engine(self.engine.root, self.engine.command, trials=1, adaptive_focus=True)
+        result = self.run_rounds(1)[0]
+        self.assertEqual(result['focus'], 'workflow')
+        self.assertIn('Improve how inputs', (Path(result['audit']) / 'proposal.txt').read_text())
+        self.assertTrue(result['accepted'])
+
     def test_different_gains_cannot_publish(self):
         from unittest.mock import patch
         from kernel.search import gain_reasons

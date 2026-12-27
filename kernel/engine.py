@@ -22,7 +22,7 @@ from .backends import ModelUnavailable
 from .portfolio import elites, snapshot, merge_plan, materialize
 from .evidence import fingerprint, stamp, verified_pairs
 from .execution import CallLimit, run_bounded
-from .search import (TraceFailure, SearchSettings, FOCUSES, related_edits, candidate_rank, experiment_memory, gain_reasons, inspect_trace, patch_stats,
+from .search import (TraceFailure, SearchSettings, FOCUSES, focus_schedule, related_edits, candidate_rank, experiment_memory, gain_reasons, inspect_trace, patch_stats,
                      review_proposal, candidate_workspace)
 from .evaluation import answers_equal, confirmation_case, heldout_repair_cases, repair_case, tasks
 from .datadesk import PaginatedToolbox, Toolbox, check_answer, run_session
@@ -66,6 +66,8 @@ class Engine:
         self.fixed_policy = saved_fixed if fixed_policy is None else fixed_policy
         if (saved or self.state_path.exists()) and self.fixed_policy != saved_fixed:
             raise ValueError('fixed policy setting changed; use a new state directory')
+        if self.fixed_policy and self.search.adaptive_focus:
+            raise ValueError('adaptive focus cannot be enabled in a fixed-policy control')
         saved_sandbox = saved.get('host_sandbox','none') if saved else 'none'
         self.host_sandbox = host_sandbox or saved_sandbox
         if self.host_sandbox not in ('none', 'macos', 'linux-bwrap'):
@@ -818,6 +820,13 @@ class Engine:
                   "audit": str(audit), "search": evidence["search"],
                   "workspace": "git-worktree" if self.search.worktrees else "copy",
                   "trials": {"baseline": old_trials}}
+        order = list(FOCUSES)
+        record['focus_context'] = fingerprint([self.benchmark, self.datadesk_size, self.command,
+                                               self.task_command, evidence['search']['prune'], self.fixed_policy])
+        if self.search.adaptive_focus:
+            schedule = focus_schedule(self.recent_history(None), problems, record['focus_context'], number)
+            record['focus_schedule'] = schedule
+            order = schedule['order']
         evaluated_sources = {}
         attempt_records = []
         width = self.search.elite_count
@@ -844,9 +853,9 @@ class Engine:
             if plan:
                 attempt_record.update(focus='merge', parents=[a['source_id'] for a in plan[0]])
                 record['merge'] = attempt_index
-            elif self.search.candidates > 1:
+            elif self.search.candidates > 1 or self.search.adaptive_focus:
                 attempt_record['branch_parent'] = identity(parent)
-                focus = list(FOCUSES)[attempt_index]
+                focus = order[attempt_index]
                 attempt_record['focus'] = focus
                 head, sep, tail = prompt.rpartition("\nEvidence:\n")
                 attempt_prompt = (head + "\nCandidate focus (subject to all requirements): "
@@ -878,7 +887,10 @@ class Engine:
                         attempt_record['stage'] = 'merge'
                         atomic_json(candidate / '.rsi-proposal.json', materialize(plan, candidate, audit))
                     else:
+                        before_coding = read_usage(self.root / 'usage.json')
                         self.code(candidate, attempt_prompt, attempt_audit / "coder.log")
+                        attempt_record['coding_tokens'] = token_breakdown(
+                            before_coding, read_usage(self.root / 'usage.json'))['coding_tokens']
                     attempt_record['stage'] = 'proposal_validation'
                     if self.search.worktrees:
                         if (candidate / ".git").read_bytes() != git_control:
@@ -1007,7 +1019,7 @@ class Engine:
             state.update(previous=state['active'], active=version_id)
             final.update(accepted=True, active=version_id, stage='activated')
             record['selected_attempt'] = final['attempt']
-        for key in ("source_id", "proposed_effect", "accepted", "active", "stage", "reason", "changed", "candidate", "confirmation", "archive", "archive_error", "gains"):
+        for key in ("focus", "coding_tokens", "source_id", "proposed_effect", "accepted", "active", "stage", "reason", "changed", "candidate", "confirmation", "archive", "archive_error", "gains"):
             if key in final:
                 record[key] = final[key]
         if "trials" in final:

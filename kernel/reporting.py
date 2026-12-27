@@ -66,6 +66,7 @@ def summarize_state(state_dir):
                 regressions += int(any(min(c[0]-b[0], c[1]-b[1]) < 0 for c, b in zip(scores, baseline)))
         rounds.append({
             "attempt_count": len(candidates),
+            "focus": row.get('focus'), "focus_schedule": row.get('focus_schedule'),
             "parent": row.get('parent'), "active": row.get('active'),
             "costs": row.get('costs', {}), "gains": row.get('gains', {}),
             "round": row.get("round"),

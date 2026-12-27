@@ -41,6 +41,7 @@ class SearchSettings:
     candidates: int = 1
     select_best: bool = False
     elite_count: int = 0
+    adaptive_focus: bool = False
     deduplicate: bool = False
 
     def __post_init__(self):
@@ -128,7 +129,55 @@ def candidate_rank(attempt):
     def gain(dimension):
         return min(statistics.mean(c[dimension] - b[dimension] for c, b in zip(trials[new], trials[old]))
                    for new, old in [('candidate', 'baseline'), ('confirmation', 'baseline_confirmation')])
-    return (gain(0), gain(1), 'cost' in attempt['gains']['shared'], -attempt['attempt'])
+    return (gain(0), gain(1), 'cost' in attempt['gains']['shared'], -attempt.get('attempt', 0))
+
+
+def focus_reward(attempt):
+    # Attribute only gains replicated at both stages, including non-winning elites.
+    if not (attempt.get('accepted') or attempt.get('qualified')):
+        return 0.0
+    shared = attempt.get('gains', {}).get('shared', [])
+    if not shared:
+        return 0.0
+    task, repair, _, _ = candidate_rank(attempt)
+    return min(1.0, .2 + .4 * max(0, task if 'task' in shared else 0)
+               + .3 * max(0, repair if 'repair' in shared else 0) + .1 * ('cost' in shared))
+
+
+def focus_schedule(history, problems, context, number):
+    """Deterministic ranking with a neutral prior and periodic exploration."""
+    samples = {name: [] for name in FOCUSES}
+    for row in reversed(history):
+        if row.get('type') != 'round' or row.get('focus_context') != context:
+            continue
+        if not set(row.get('problems', [])).intersection(problems):
+            continue
+        for arm in row.get('attempts') or [row]:
+            name = arm.get('focus')
+            if name not in samples or len(samples[name]) >= 32:
+                continue
+            if arm.get('stage') in ('coding', 'duplicate') or 'budget' in arm.get('reason', ''):
+                continue
+            if arm.get('stage') in ('candidate_evaluation', 'confirmation'):
+                gains = arm.get('gains', {})
+                if gains.get('initial') != [] and 'shared' not in gains:
+                    continue  # incomplete measurement
+            samples[name].append((focus_reward(arm), arm.get('coding_tokens')))
+    # Apply cost weighting only if all compared samples have known usage.
+    costs = [cost for group in samples.values() for _, cost in group]
+    reference = statistics.median(costs) if costs and all(type(c) is int and c > 0 for c in costs) else None
+    stats = {}
+    for name, group in samples.items():
+        value = sum(reward * (min(1, reference / cost) if reference else 1)
+                    for reward, cost in group)
+        stats[name] = {'samples': len(group), 'value': round((.2 + value) / (1 + len(group)), 6)}
+    order = sorted(FOCUSES, key=lambda name: (-stats[name]['value'], stats[name]['samples']))
+    explore = (number + 1) % 5 == 0
+    if explore:
+        least = min(order, key=lambda name: stats[name]['samples'])
+        order.remove(least)
+        order.insert(0, least)
+    return {'order': order, 'explore': explore, 'median_coding_tokens': reference, 'stats': stats}
 
 
 def related_edits(history, problems, limit=4):

@@ -297,6 +297,8 @@ python3 -m kernel --state .rsi-sandbox init --host-sandbox macos
 
 ## 功能与验证状态
 
+- [x] GitHub Actions 在 main 推送、拉取请求和手动触发时运行 Linux Python 3.10、3.12 离线测试，3.12 另跑 20 轮重启演示。macOS 沙箱测试仅在兼容宿主运行。远端结果以各次 Actions 记录为准。
+
 - [x] compare control mutable --html 输出独立对比页面。并列展示评测条件、逐轮趋势、接受率、版本与候选分支。离线测试检查未配对时隐藏分差及外部文本转义。
 
 - [x] tests/soak.py 默认在临时目录中运行 20 轮离线演示，每轮重启进程，并验证停止与恢复、版本链、种子和历史一致性。另有 200 轮合成历史的上下文边界测试。
@@ -401,7 +403,7 @@ python3 tests/run_parallel.py
 
 测试使用离线脚本和本地模拟服务验证生命周期、模型适配、工具执行、预算、回退和评分。脚本提供的修改和答案用于验证机制，不代表自主学习或真实模型效果。
 
-2026-12-26 使用 Python 3.12 运行全部 160 项离线测试，全部通过。两组演示均从同一份源码开始，各运行 3 轮，每阶段 2 次 trial。固定策略组激活 1 次，可变策略组激活 2 次，两组在种子 895421 的 basic 留出任务上均得 1.0。演示使用预设补丁，无法据此判断策略优劣。真实模型实验另行记录。
+2026-12-27 使用 Python 3.12 运行全部 171 项离线测试，全部通过。20 轮独立进程重启演示记录 20 个不重复的事务和种子，按预设激活两次。两组演示均从同一份源码开始，各运行 3 轮，每阶段 2 次 trial。固定策略组激活 1 次，可变策略组激活 2 次，两组在种子 895421 的 basic 留出任务上均得 1.0。演示使用预设补丁，无法据此判断策略优劣。真实模型实验另行记录。
 
 以下命令在两个全新目录中复现离线对照，并导出独立报告。
 
@@ -414,4 +416,5 @@ for state in control mutable; do
   python3 -m kernel --state "$state" report --html > "$state.html"
 done
 python3 -m kernel compare control mutable
+python3 -m kernel compare control mutable --html > comparison.html
 ```

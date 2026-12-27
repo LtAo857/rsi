@@ -42,6 +42,7 @@ def main():
     mode.add_argument("--coder-backend", choices=["codex", "deepseek"], help="内置编码后端")
     run.add_argument("--coder-model", default="", help="编码模型名，Codex 留空使用本机配置")
     mode.add_argument("--demo", action="store_true", help="确定性离线演示，不调用模型")
+    run.add_argument('--max-trials', type=int, help='分批评测上限，默认与 trials 相同。明显退步时提前拒绝')
     run.add_argument('--trials', type=int, default=2, help='每阶段配对评测次数')
     run.add_argument('--select-best', action='store_true', help='评完预算内各候选后择优，可能增加调用')
     run.add_argument('--candidates', type=int, default=1, help='单轮复用基线最多尝试的候选数（1–5，默认 1）')
@@ -177,7 +178,7 @@ def main():
     settings = {}
     if args.action == 'run':
         settings = {name: getattr(args, name) for name in (
-            'trials', 'candidates', 'select_best', 'noise_floor', 'edit_budget', 'min_edit_budget', 'decay',
+            'trials', 'max_trials', 'candidates', 'select_best', 'noise_floor', 'edit_budget', 'min_edit_budget', 'decay',
             'stagnation', 'prune_every', 'max_calls', 'max_tokens', 'max_cost', 'worktrees', 'cache_baseline',
             'regression_tolerance', 'cost_band', 'max_call_tokens', 'max_prompt_chars', 'max_output_bytes')}
         settings['reviewer'] = (backend_command(args.reviewer_backend, 'reviewer', args.reviewer_model,

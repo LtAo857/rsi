@@ -59,7 +59,7 @@ def summarize_state(state_dir):
         attempts += len(candidates)
         for attempt in candidates:
             trials = attempt.get('trials', {})
-            baseline = row.get('trials', {}).get('baseline', [])
+            baseline = trials.get('baseline', row.get('trials', {}).get('baseline', []))
             scores = trials.get('candidate', [])
             if scores and len(scores) == len(baseline):
                 evaluated += 1

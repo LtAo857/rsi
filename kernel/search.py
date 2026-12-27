@@ -19,6 +19,7 @@ class TraceFailure(RuntimeError):
 @dataclass(frozen=True)
 class SearchSettings:
     trials: int = 2
+    max_trials: int | None = None
     noise_floor: float = .01
     edit_budget: int = 200
     min_edit_budget: int = 20
@@ -45,6 +46,8 @@ class SearchSettings:
             value = getattr(self, name)
             if type(value) is not int or value < 1:
                 raise ValueError(name + ' must be a positive integer')
+        if self.max_trials is not None and (type(self.max_trials) is not int or self.max_trials < self.trials):
+            raise ValueError('max_trials must be an integer >= trials')
         if self.candidates > 5:
             raise ValueError('candidates must be in [1, 5]')
         if self.min_edit_budget > self.edit_budget:

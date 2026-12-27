@@ -268,6 +268,29 @@ class LifecycleTests(unittest.TestCase):
             self.assertFalse(result['matched_evaluation'])
             self.assertIsNone(result['score_delta'])
 
+    def test_batched_trials_stop_only_on_irrecoverable_loss(self):
+        from unittest.mock import patch
+        with self.assertRaises(ValueError):
+            Engine(self.engine.root, trials=2, max_trials=1)
+        e = Engine(self.engine.root, trials=2, max_trials=5)
+        calls = []
+        def trial(root, audit, label, number, *, confirmation, start, stop):
+            calls.append((root, start, stop))
+            return [[{'base': .5, 'bad': .25, 'good': .75}[root], 1] for i in range(start, stop)]
+        baseline = []
+        with patch.object(e, 'trials', side_effect=trial):
+            for name, size in [('good', 5), ('bad', 2)]:
+                rows, old = e.paired_batches('base', name, None, None, 0, baseline)
+                self.assertEqual((len(rows), len(old)), (size, size))
+        self.assertEqual([c for c in calls if c[0] == 'base'], [('base', 0, 2), ('base', 2, 4), ('base', 4, 5)])
+        self.assertEqual(calls[-1], ('bad', 0, 2))
+
+    def test_batched_round_confirms_at_planned_limit(self):
+        self.engine = Engine(self.engine.root, self.engine.command, trials=1, max_trials=3)
+        row = self.run_rounds(1)[0]
+        self.assertTrue(row['accepted'])
+        self.assertEqual({len(v) for v in row['trials'].values()}, {3})
+
     def test_different_gains_cannot_publish(self):
         from unittest.mock import patch
         from kernel.search import gain_reasons

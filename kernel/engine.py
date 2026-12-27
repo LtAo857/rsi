@@ -425,9 +425,9 @@ class Engine:
             "attempts": counts, "target": target,
             "prune": (number + 1) % self.search.prune_every == 0}}
 
-    def trials(self, root, audit, label, seed, first=None, *, confirmation=False):
+    def trials(self, root, audit, label, seed, first=None, *, confirmation=False, start=0, stop=None):
         rows = []
-        for i in range(self.search.trials):
+        for i in range(start, self.search.trials if stop is None else stop):
             data_seed = trial_seed(seed, i, confirmation)
             cache = None
             if self.search.cache_baseline and label == 'base-meta':
@@ -486,6 +486,27 @@ class Engine:
                         artifacts[suffix] = json.loads(path.read_text())
                 atomic_json(cache, {'evaluation': evaluation, 'row': row, 'artifacts': artifacts})
         return rows
+
+    def paired_batches(self, current, candidate, base_dir, audit, number, baseline, confirmation=False):
+        # Stop only for futility. Never declare a winner on an intermediate look.
+        old, new = ('base-confirm-meta', 'confirm-meta') if confirmation else ('base-meta', 'candidate-meta')
+        limit = self.search.max_trials or self.search.trials
+        count = self.search.trials
+        rows = []
+        while True:
+            if len(baseline) < count:
+                baseline.extend(self.trials(current, base_dir, old, number, confirmation=confirmation,
+                                            start=len(baseline), stop=count))
+            rows.extend(self.trials(candidate, audit, new, number, confirmation=confirmation,
+                                    start=len(rows), stop=count))
+            if len(rows) != count or len(baseline) < count:
+                raise ValueError('incomplete paired batch')
+            if count == limit:
+                return rows, baseline[:count]
+            if not self.search.regression_tolerance and any(
+                    c[d] < b[d] for c, b in zip(rows, baseline) for d in (0, 1)):
+                return rows, baseline[:count]
+            count = min(limit, count * 2)
 
     def accept_trials(self, *args, **kwargs):
         return bool(self.trial_reasons(*args, **kwargs))
@@ -887,19 +908,20 @@ class Engine:
                     attempt_record["changed"] = [p for p in sorted(set(before) | set(after))
                                                  if before.get(p) != after.get(p)]
                     attempt_record['stage'] = 'candidate_evaluation'
-                    new_trials = self.trials(candidate, attempt_audit, "candidate-meta", number)
+                    new_trials, paired_base = self.paired_batches(
+                        current, candidate, audit, attempt_audit, number, old_trials)
                     new = json.loads((attempt_audit / 'candidate-meta-0.tasks.json').read_text())
                     attempt_record["candidate"] = [sum(r[d] for r in new_trials) / len(new_trials) for d in range(2)]
-                    attempt_record["trials"] = {"candidate": new_trials}
+                    attempt_record["trials"] = {"candidate": new_trials, "baseline": paired_base}
                     atomic_json(attempt_audit / "evaluation.json", new)
-                    initial = self.trial_reasons(new_trials, old_trials, attempt_audit,
+                    initial = self.trial_reasons(new_trials, paired_base, attempt_audit,
                                                  'candidate-meta', 'base-meta', evidence['search']['prune'],
                                                  baseline_audit=audit)
                     attempt_record['gains'] = {'initial': sorted(initial)}
                     if initial:
                         attempt_record['stage'] = 'confirmation'
-                        base_confirm = self.trials(current, attempt_audit, "base-confirm-meta", number, confirmation=True)
-                        confirm = self.trials(candidate, attempt_audit, "confirm-meta", number, confirmation=True)
+                        confirm, base_confirm = self.paired_batches(
+                            current, candidate, attempt_audit, attempt_audit, number, [], confirmation=True)
                         attempt_record["trials"].update(confirmation=confirm, baseline_confirmation=base_confirm)
                         attempt_record["confirmation"] = [sum(r[d] for r in confirm) / len(confirm) for d in range(2)]
                         repeated = self.trial_reasons(confirm, base_confirm, attempt_audit,
@@ -907,7 +929,6 @@ class Engine:
                         attempt_record['gains'].update(confirmation=sorted(repeated),
                                                        shared=sorted(initial & repeated))
                         if initial & repeated and rank_all:
-                            attempt_record['trials']['baseline'] = old_trials
                             attempt_record.update(qualified=True, source_id=candidate_id, stage='qualified')
                             attempt_record['rank'] = candidate_rank(attempt_record)
                         elif initial & repeated:
@@ -948,6 +969,8 @@ class Engine:
                 record[key] = final[key]
         if "trials" in final:
             record["trials"].update(final["trials"])
+        record['baseline'] = [sum(r[d] for r in record['trials']['baseline']) /
+                              len(record['trials']['baseline']) for d in range(2)]
         if self.search.candidates > 1:
             record["attempts"] = attempt_records
         state["round"] += 1

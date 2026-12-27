@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from kernel.evidence import stamp
 
 from kernel.engine import Engine, SOURCE, identity, manifest
 
@@ -83,6 +84,9 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual((costs['task_tokens'], costs['diagnosis_tokens'], costs['total_tokens']), (11, 23, 34))
         rows = [[1, 1]]
         for task in (11, None, 0):
+            for label in ('old', 'new'):
+                data = stamp(dict(seed=1, score=1, traces=[dict(task={'id': 1}, ok=True)]))
+                (self.engine.root / f'{label}-0.tasks.json').write_text(json.dumps(data))
             for label, total, value in [('old', 34, 11), ('new', 12, task)]:
                 (self.engine.root / f'{label}-0.cost.json').write_text(json.dumps(
                     {'tokens': total, 'task_tokens': value}))
@@ -95,7 +99,7 @@ class LifecycleTests(unittest.TestCase):
         for label in ('new', 'old'):
             for i in range(2):
                 traces = [{'task': {'id': n}, 'ok': label == 'new' and i == 1} for n in range(5)]
-                (audit / f'{label}-{i}.tasks.json').write_text(json.dumps({'traces': traces, 'seed': i}))
+                (audit / f'{label}-{i}.tasks.json').write_text(json.dumps(stamp({'traces': traces, 'seed': i, 'score': sum(r['ok'] for r in traces)/5})))
         self.assertEqual(gains(), {'task'})
         path = audit / 'old-0.tasks.json'
         data = json.loads(path.read_text())
@@ -111,7 +115,7 @@ class LifecycleTests(unittest.TestCase):
         self.assertFalse(accepted())
         for label, hit in [('old', 0), ('new', 1), ('new', 0)]:
             traces = [{'task': {'id': i}, 'ok': i == hit} for i in range(2)]
-            (audit / f'{label}-0.tasks.json').write_text(json.dumps({'traces': traces, 'seed': 1}))
+            (audit / f'{label}-0.tasks.json').write_text(json.dumps(stamp({'traces': traces, 'seed': 1, 'score': .5})))
             self.assertEqual(accepted(), label == 'new' and hit == 0)
 
     def test_experience_survives_history_trimming_and_restart(self):
@@ -187,6 +191,25 @@ class LifecycleTests(unittest.TestCase):
         self.assertNotIn('<script>', page)
         self.assertIn('<svg', page)
         self.assertEqual(path.read_bytes(), before)
+
+    def test_all_gain_paths_require_matched_evidence(self):
+        audit = Path(self.temp.name)
+        for label, ok in [('base', False), ('new', True)]:
+            data = stamp(dict(seed=12, score=int(ok), traces=[dict(task={'id': 1}, ok=ok)]))
+            (audit / f'{label}-0.tasks.json').write_text(json.dumps(data))
+        def gains():
+            return self.engine.trial_reasons([[1, 1]], [[0, 0]], audit, 'new', 'base')
+        self.assertEqual(gains(), {'task', 'repair'})
+        for label in ('new', 'base'):
+            (audit / f'{label}-1.tasks.json').write_bytes((audit / f'{label}-0.tasks.json').read_bytes())
+        self.assertFalse(self.engine.trial_reasons([[1, 1]]*2, [[0, 0]]*2, audit, 'new', 'base'))
+        path = audit / 'new-0.tasks.json'
+        for change in [stamp(dict(data, seed=13)), dict(data, grader_id='different'),
+                       dict(data, score=0), dict(data, traces=[]), None]:
+            path.write_text(json.dumps(change))
+            self.assertFalse(gains())
+        path.unlink()
+        self.assertFalse(gains())
 
     def test_different_gains_cannot_publish(self):
         from unittest.mock import patch

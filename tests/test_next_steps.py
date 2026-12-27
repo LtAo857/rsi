@@ -7,6 +7,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from kernel.evidence import stamp
 import subprocess
 import time
 
@@ -48,6 +49,8 @@ class NextStepsTests(unittest.TestCase):
             audit = Path(directory)
             for label, cost in [('base',100),('candidate',70)]:
                 for i in range(2):
+                    data = stamp(dict(seed=i, score=1, traces=[dict(task={'id': i}, ok=True)]))
+                    (audit / f'{label}-{i}.tasks.json').write_text(json.dumps(data))
                     (audit / f'{label}-{i}.cost.json').write_text(json.dumps({'tokens':cost}))
             rows = [[1,1],[1,1]]
             self.assertTrue(engine.accept_trials(rows, rows, audit, 'candidate', 'base'))

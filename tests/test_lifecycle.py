@@ -305,6 +305,22 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual(versions, set(self.engine.versions.iterdir()))
         self.assertEqual(json.loads((self.engine.root / 'usage.json').read_text())['calls'], 2)
 
+    def test_duplicate_candidate_skips_scoring_after_completed_trial(self):
+        from kernel.search import related_edits
+        self.engine = Engine(self.engine.root, self.engine.command, trials=1, candidates=2,
+                             select_best=True, deduplicate=True)
+        record = self.run_rounds(1)[0]
+        first, duplicate = record['attempts']
+        self.assertTrue(first['accepted'])
+        self.assertEqual(duplicate['stage'], 'duplicate')
+        self.assertEqual(duplicate['duplicate_of'], 0)
+        self.assertNotIn('trials', duplicate)
+        history = self.engine.recent_history(None)
+        edits = related_edits(history, set(record['problems']))
+        self.assertEqual(len(edits), 1)
+        self.assertTrue(edits[0]['proposed_effect'])
+        self.assertFalse(related_edits(history, {'other_problem'}))
+
     def test_different_gains_cannot_publish(self):
         from unittest.mock import patch
         from kernel.search import gain_reasons

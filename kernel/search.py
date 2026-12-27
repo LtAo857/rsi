@@ -40,6 +40,7 @@ class SearchSettings:
     semantic_reviewer: list | None = None
     candidates: int = 1
     select_best: bool = False
+    deduplicate: bool = False
 
     def __post_init__(self):
         for name in ('trials', 'edit_budget', 'min_edit_budget', 'stagnation', 'prune_every', 'candidates'):
@@ -125,6 +126,27 @@ def candidate_rank(attempt):
         return min(statistics.mean(c[dimension] - b[dimension] for c, b in zip(trials[new], trials[old]))
                    for new, old in [('candidate', 'baseline'), ('confirmation', 'baseline_confirmation')])
     return (gain(0), gain(1), 'cost' in attempt['gains']['shared'], -attempt['attempt'])
+
+
+def related_edits(history, problems, limit=4):
+    # Prefer prior completed trials over guesses, never include diagnostic holdouts.
+    results = []
+    seen = set()
+    for row in reversed(history):
+        if row.get('type') != 'round' or not problems.intersection(row.get('problems', [])):
+            continue
+        for attempt in row.get('attempts') or [row]:
+            key = attempt.get('source_id')
+            if not key or key in seen or 'gains' not in attempt:
+                continue
+            seen.add(key)
+            results.append({'round': row['round'], 'focus': attempt.get('focus', 'general'),
+                            'accepted': attempt['accepted'], 'gains': attempt['gains'],
+                            'files': attempt.get('changed', [])[:5],
+                            'proposed_effect': attempt.get('proposed_effect', '')[:300]})
+            if len(results) == limit:
+                return results
+    return results
 
 
 def experiment_memory(history):

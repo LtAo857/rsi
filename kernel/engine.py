@@ -21,7 +21,7 @@ import uuid
 from .backends import ModelUnavailable
 from .evidence import fingerprint, stamp, verified_pairs
 from .execution import CallLimit, run_bounded
-from .search import (TraceFailure, SearchSettings, FOCUSES, candidate_rank, experiment_memory, gain_reasons, inspect_trace, patch_stats,
+from .search import (TraceFailure, SearchSettings, FOCUSES, related_edits, candidate_rank, experiment_memory, gain_reasons, inspect_trace, patch_stats,
                      review_proposal, candidate_workspace)
 from .evaluation import answers_equal, confirmation_case, heldout_repair_cases, repair_case, tasks
 from .datadesk import PaginatedToolbox, Toolbox, check_answer, run_session
@@ -768,6 +768,7 @@ class Engine:
             if failure['id'] in selected:
                 findings = failure.get('trace', {}).get('diagnostics', {}).get('findings', [])
                 problems.update([item['kind'] for item in findings] or [failure['kind']])
+        evidence['related_edits'] = related_edits(self.recent_history(None), problems)
         goal = ("Improve this system's task solver AND its self-improvement policy. "
                 "Only agent/ and evolution/ may change. Preserve solve(task) and "
                 "build_prompt(evidence, goal). Do not access the supervisor, its state, "
@@ -813,6 +814,7 @@ class Engine:
                   "audit": str(audit), "search": evidence["search"],
                   "workspace": "git-worktree" if self.search.worktrees else "copy",
                   "trials": {"baseline": old_trials}}
+        evaluated_sources = {}
         attempt_records = []
         rank_all = self.search.select_best and self.search.candidates > 1
         for attempt_index in range(self.search.candidates):
@@ -868,6 +870,12 @@ class Engine:
                     stats = patch_stats(current, candidate)
                     attempt_record["changed"] = stats["files"]
                     review = review_proposal(proposal, stats, evidence)
+                    source_id = identity(candidate)
+                    attempt_record.update(source_id=source_id,
+                                          proposed_effect=proposal['changes'][0]['expected_effect'][:300])
+                    if self.search.deduplicate and source_id in evaluated_sources:
+                        attempt_record.update(stage='duplicate', duplicate_of=evaluated_sources[source_id])
+                        raise ValueError('identical candidate already evaluated this round')
                     # Cheap deterministic gates precede potentially paid model review.
                     self.health(candidate)
                     self.analyze(candidate, evidence)
@@ -901,6 +909,8 @@ class Engine:
                     if not review["approved"]:
                         raise ValueError("reviewer rejected: " + str(review["independent"].get("reason", "")))
                     candidate_id = identity(candidate)
+                    if candidate_id != source_id:
+                        raise ValueError('candidate changed after proposal validation')
                     if candidate_id == state["active"]:
                         raise ValueError("no source changes")
                     before = manifest(current)
@@ -939,6 +949,7 @@ class Engine:
                             attempt_record.update(accepted=True, active=version_id, stage='activated')
                     if not attempt_record["accepted"] and not attempt_record.get("qualified"):
                         attempt_record["reason"] = "no confirmed improvement without regression"
+                    evaluated_sources[candidate_id] = attempt_index
                 except (ValueError, RuntimeError, subprocess.TimeoutExpired, OSError) as error:
                     attempt_record["reason"] = str(error)
                 finally:
@@ -964,7 +975,7 @@ class Engine:
             state.update(previous=state['active'], active=version_id)
             final.update(accepted=True, active=version_id, stage='activated')
             record['selected_attempt'] = final['attempt']
-        for key in ("accepted", "active", "stage", "reason", "changed", "candidate", "confirmation", "archive", "archive_error", "gains"):
+        for key in ("source_id", "proposed_effect", "accepted", "active", "stage", "reason", "changed", "candidate", "confirmation", "archive", "archive_error", "gains"):
             if key in final:
                 record[key] = final[key]
         if "trials" in final:

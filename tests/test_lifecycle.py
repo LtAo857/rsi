@@ -345,6 +345,17 @@ class LifecycleTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'snapshot'):
             self.engine.branch(0, 1, dest.parent / 'tampered')
 
+    def test_long_history_keeps_bounded_context_and_all_prior_counts(self):
+        self.engine.initialize()
+        for i in range(200):
+            self.engine.event(type='round', round=i, problems=['sql_error'], stage='coding',
+                              accepted=False, reason='x'*4000, changed=['agent/solver.py'])
+        evidence = self.engine.search_evidence()
+        self.assertEqual(evidence['experience'][0]['attempts'], 200)
+        self.assertEqual(evidence['search']['attempts']['agent'], 200)
+        self.assertLessEqual(len(json.dumps(evidence['history'])), 30000)
+        self.assertEqual(evidence['history'][-1]['round'], 199)
+
     def test_different_gains_cannot_publish(self):
         from unittest.mock import patch
         from kernel.search import gain_reasons

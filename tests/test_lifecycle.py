@@ -211,6 +211,42 @@ class LifecycleTests(unittest.TestCase):
         path.unlink()
         self.assertFalse(gains())
 
+    def test_interrupted_round_replays_once_without_new_calls(self):
+        from unittest.mock import patch
+        root = self.engine.root
+        self.engine.initialize()
+        with patch.object(self.engine, 'event', side_effect=OSError('history interrupted')):
+            with self.assertRaisesRegex(OSError, 'history interrupted'):
+                self.run_rounds(1)
+        usage = (root / 'usage.json').read_bytes()
+        pending = json.loads((root / 'pending.json').read_text())
+        with (root / 'history.jsonl').open('ab') as stream:
+            stream.write(json.dumps(pending['event'], ensure_ascii=False).encode()[:31])
+        restarted = Engine(root, self.engine.command)
+        with patch.object(restarted, 'report', side_effect=OSError('report interrupted')):
+            with self.assertRaisesRegex(OSError, 'report interrupted'):
+                restarted.initialize()
+        for _ in range(2):
+            state = restarted.initialize()
+            self.assertEqual(state['round'], 1)
+            self.assertEqual(state['active'], pending['event']['active'])
+        rows = [r for r in restarted.recent_history() if r['type'] == 'round']
+        self.assertEqual(rows, [pending['event']])
+        self.assertEqual(json.loads((Path(rows[0]['audit']) / 'result.json').read_text()), rows[0])
+        self.assertEqual(usage, (root / 'usage.json').read_bytes())
+        self.assertFalse((root / 'pending.json').exists())
+
+    def test_pending_initialization_refuses_conflicting_history(self):
+        from unittest.mock import patch
+        with patch.object(self.engine, 'event', side_effect=OSError):
+            with self.assertRaises(OSError):
+                self.engine.initialize()
+        path = self.engine.root / 'history.jsonl'
+        path.write_text('unexpected\n')
+        with self.assertRaisesRegex(RuntimeError, 'history conflicts'):
+            self.engine.initialize()
+        self.assertEqual(path.read_text(), 'unexpected\n')
+
     def test_different_gains_cannot_publish(self):
         from unittest.mock import patch
         from kernel.search import gain_reasons

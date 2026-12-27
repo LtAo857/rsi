@@ -29,6 +29,8 @@ def _load_json(path):
 def summarize_state(state_dir):
     """Read-only summary of an RSI state directory without creating or modifying files."""
     root = Path(state_dir).resolve()
+    if (root / 'pending.json').exists():
+        raise ValueError('pending transition: run status to recover before reporting')
     state = _load_json(root / "state.json")
     if state is None:
         raise ValueError(f"state.json not found in {root}")

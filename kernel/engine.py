@@ -107,9 +107,58 @@ class Engine:
             yield
 
     def event(self, **record):
-        record["time"] = time.time()
-        with (self.root / "history.jsonl").open("a") as stream:
+        record.setdefault("time", time.time())
+        with (self.root / "history.jsonl").open("a", encoding="utf-8") as stream:
             stream.write(json.dumps(record, ensure_ascii=False) + "\n")
+
+    def _commit_state(self, state, record):
+        """Called under the writer lock. Journal before touching any projection."""
+        pending = self.root / 'pending.json'
+        if pending.exists():
+            raise RuntimeError('unfinished state transition, recover before committing')
+        history = self.root / 'history.jsonl'
+        tx = {'before': self.state() if self.state_path.exists() else None,
+              'after': state, 'offset': history.stat().st_size if history.exists() else 0,
+              'event': dict(record, time=time.time(), transaction=uuid.uuid4().hex)}
+        atomic_json(pending, tx)
+        self._finish_pending()
+
+    def _finish_pending(self):
+        pending = self.root / 'pending.json'
+        if not pending.exists():
+            return None
+        tx = json.loads(pending.read_text())
+        state, record = tx['after'], tx['event']
+        current = self.state() if self.state_path.exists() else None
+        if current not in (tx['before'], state):
+            raise RuntimeError('pending transaction conflicts with current state')
+        if identity(self.version(state['active'])) != state['active']:
+            raise RuntimeError('pending version hash mismatch')
+        # Resume only our exact line, including a possible partial UTF-8 write.
+        history = self.root / 'history.jsonl'
+        offset = tx['offset']
+        line = (json.dumps(record, ensure_ascii=False) + '\n').encode('utf-8')
+        with history.open('a+b') as stream:
+            if stream.tell() < offset:
+                raise RuntimeError('history truncated before pending transaction')
+            stream.seek(offset)
+            tail = stream.read()
+            if not line.startswith(tail):
+                raise RuntimeError('history conflicts with pending transaction')
+            if tail and tail != line:
+                stream.truncate(offset)
+        if record['type'] == 'round':
+            audit = Path(record['audit'])
+            if audit.parent != self.root / 'rounds':
+                raise RuntimeError('pending audit directory mismatch')
+            atomic_json(audit / 'result.json', record)
+        if tail != line:
+            self.event(**record)
+        atomic_json(self.state_path, state)
+        if record['type'] != 'initialized':
+            self.report()
+        pending.unlink()
+        return state
 
     def state(self):
         return json.loads(self.state_path.read_text())
@@ -253,6 +302,7 @@ class Engine:
             if not runtime.exists():
                 atomic_json(runtime, {'fixed_policy': self.fixed_policy, 'task_command':self.task_command, 'benchmark':self.benchmark,
                                       'datadesk_size':self.datadesk_size,'host_sandbox':self.host_sandbox})
+        self._finish_pending()
         if self.state_path.exists():
             return self.state()
         with tempfile.TemporaryDirectory(prefix="rsi-seed-") as directory:
@@ -263,11 +313,11 @@ class Engine:
             self.health(seed)
             version_id = self.publish(seed)
         state = {"active": version_id, "previous": None, "round": 0}
-        atomic_json(self.state_path, state)
-        self.event(type="initialized", active=version_id)
+        self._commit_state(state, dict(type="initialized", active=version_id))
         return state
 
     def recover(self, state):
+        state = self._finish_pending() or state
         try:
             root = self.version(state["active"])
             if identity(root) != state["active"]:
@@ -283,8 +333,7 @@ class Engine:
             self.health(root)
             failed = state["active"]
             state.update(active=previous, previous=None)
-            atomic_json(self.state_path, state)
-            self.event(type="rollback", failed=failed, active=previous, reason=str(error))
+            self._commit_state(state, dict(type="rollback", failed=failed, active=previous, reason=str(error)))
         return state
 
     def validate_tree(self, candidate):
@@ -897,11 +946,8 @@ class Engine:
         if self.search.candidates > 1:
             record["attempts"] = attempt_records
         state["round"] += 1
-        atomic_json(self.state_path, state)
         record['costs'] = token_breakdown(usage_start, read_usage(self.root / 'usage.json'))
-        atomic_json(audit / "result.json", record)
-        self.event(**record)
-        self.report()
+        self._commit_state(state, record)
         return record
 
     def list_versions(self):
@@ -960,9 +1006,7 @@ class Engine:
         if old_active == version_id:
             return {"active": version_id, "previous": state.get("previous"), "changed": False}
         state.update(previous=old_active, active=version_id)
-        atomic_json(self.state_path, state)
-        self.event(type="manual_rollback", failed=old_active, active=version_id)
-        self.report()
+        self._commit_state(state, dict(type="manual_rollback", failed=old_active, active=version_id))
         return {"active": version_id, "previous": old_active, "changed": True}
 
     def report(self):

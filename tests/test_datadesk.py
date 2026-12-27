@@ -71,13 +71,15 @@ class DataDeskTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             self.make_data(Path(directory))
             tools = Toolbox(directory)
-            actions = iter([{'tool':'sql','args':{'query':'SELECT missing'}},
+            actions = iter([{'tool':'sql','args':{'query':'SELECT 1; SELECT 2'}},
+                            {'tool':'sql','args':{'query':'SELECT missing'}},
                             {'tool':'sql','args':{'query':'SELECT SUM(qty) FROM people'}}, {'answer':5}])
             try:
                 result = run_session('sum quantities', tools, lambda context: next(actions))
                 self.assertEqual(result['answer'], '5')
                 self.assertIn('error', result['history'][0]['result'])
-                self.assertEqual(result['steps'], 3)
+                self.assertIn('error', result['history'][1]['result'])
+                self.assertEqual(result['steps'], 4)
                 result = run_session('q', tools, lambda _: {'tool':'schema','args':{}})
                 self.assertEqual(result['stop_reason'], 'repeated_action')
                 result = run_session('q', tools, lambda _: {'bad':'json'}, max_steps=2)

@@ -142,7 +142,8 @@ class Toolbox:
                     raise ValueError('SQL result exceeds 32 KB; aggregate or shorten selected values')
                 return result
             raise ValueError('unknown tool: ' + str(name))
-        except (ValueError, OSError, sqlite3.Error, TypeError) as error:
+        # Python 3.10 reports multiple statements as Warning, outside sqlite3.Error.
+        except (ValueError, OSError, sqlite3.Error, sqlite3.Warning, TypeError) as error:
             return {'error': str(error)[:500]}
 
 

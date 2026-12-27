@@ -297,6 +297,8 @@ python3 -m kernel --state .rsi-sandbox init --host-sandbox macos
 
 ## 功能与验证状态
 
+- [x] DataDesk 统一处理 Python 3.10 的 sqlite3.Warning 和新版 SQL 异常。离线会话测试要求多语句查询返回工具错误，随后仍能继续执行合法查询。
+
 - [x] GitHub Actions 在 main 推送、拉取请求和手动触发时运行 Linux Python 3.10、3.12 离线测试，3.12 另跑 20 轮重启演示。macOS 沙箱测试仅在兼容宿主运行。远端结果以各次 Actions 记录为准。
 
 - [x] compare control mutable --html 输出独立对比页面。并列展示评测条件、逐轮趋势、接受率、版本与候选分支。离线测试检查未配对时隐藏分差及外部文本转义。

@@ -291,6 +291,20 @@ class LifecycleTests(unittest.TestCase):
         self.assertTrue(row['accepted'])
         self.assertEqual({len(v) for v in row['trials'].values()}, {3})
 
+    def test_offspring_diagnostic_uses_common_parent_without_activation(self):
+        from kernel.offspring import compare_offspring
+        self.engine.initialize()
+        history = self.engine.root / 'history.jsonl'
+        before = history.read_bytes()
+        state = self.engine.state()
+        versions = set(self.engine.versions.iterdir())
+        result = compare_offspring(self.engine, 1)
+        self.assertEqual(result['mean_gain'], {'initial': .5, 'active': .5})
+        self.assertEqual(history.read_bytes(), before)
+        self.assertEqual(state, self.engine.state())
+        self.assertEqual(versions, set(self.engine.versions.iterdir()))
+        self.assertEqual(json.loads((self.engine.root / 'usage.json').read_text())['calls'], 2)
+
     def test_different_gains_cannot_publish(self):
         from unittest.mock import patch
         from kernel.search import gain_reasons

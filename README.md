@@ -297,6 +297,8 @@ python3 -m kernel --state .rsi-sandbox init --host-sandbox macos
 
 ## 功能与验证状态
 
+- [x] validate-policy --offspring-seeds 3 可单独对比初始策略和当前策略改进同一初始 Agent 的一步收益。每个种子交替顺序，至多两次编码与四组任务评测，共用预算。结果写入 offspring.json，不发布、不进入历史。已用离线脚本验证，未证明持续增长。
+
 - [x] 可选 --trials 2 --max-trials 8 按 2、4、8 分批配对。默认零容忍下观察到不可挽回的退步便提前拒绝，只在最终样本量判定成功。初评基线跨候选复用，已有调用预算始终生效。离线测试覆盖提前停止、非整倍数和全程复评。
 
 - [x] compare 按模型命令、任务输入、评分代码和运行环境核对评测。matched_experiment 另核对初始源码及逐轮编码命令、内核、搜索参数和预算，允许固定策略开关不同。离线测试覆盖模型、题目和评分器错配。旧报告需重新 evaluate，远端模型静默变化无法识别。

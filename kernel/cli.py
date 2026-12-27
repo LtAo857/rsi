@@ -108,6 +108,8 @@ def main():
     validate = sub.add_parser('validate', help='在多个新种子上比较初始与当前版本，不参与搜索')
     validate.add_argument('--seeds', type=int, default=3)
     policy = sub.add_parser('validate-policy', help='在未参与搜索的固定修复项目上比较策略，会调用编码后端四次')
+    policy.add_argument('--offspring-seeds', type=int, choices=range(1, 11),
+                        help='改为比较两策略改进同一初始 Agent 的效果，每个种子两次编码及四组任务评测')
     policy_mode = policy.add_mutually_exclusive_group(required=True)
     policy_mode.add_argument('--coder', help='编码命令，提示词通过 stdin 传入')
     policy_mode.add_argument('--coder-backend', choices=['codex', 'deepseek'])
@@ -236,7 +238,11 @@ def main():
         if args.action == 'validate':
             result = engine.validate_versions(args.seeds)
         elif args.action == 'validate-policy':
-            result = engine.validate_policy()
+            if args.offspring_seeds:
+                from .offspring import compare_offspring
+                result = compare_offspring(engine, args.offspring_seeds)
+            else:
+                result = engine.validate_policy()
         elif args.action == 'ablate':
             result = engine.ablate(json.loads(Path(args.specs).read_text()), args.seeds, args.seed,args.confirm_seeds)
         elif args.action == 'evaluate':

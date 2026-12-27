@@ -34,7 +34,7 @@ REGIONS = ('north', 'south', 'east', 'west')
 PRIORITIES = ('high', 'medium', 'low')
 
 
-def make_extended_pagination_tasks(root, seed):
+def make_extended_pagination_tasks(root, seed, *, triple=False):
     """Six paginated CSV-only tasks with single and multi-column filters (4-5 pages)."""
     rng = random.Random(seed)
     region = rng.choice(REGIONS)
@@ -53,6 +53,10 @@ def make_extended_pagination_tasks(root, seed):
         ('priority_active_count', 'count', {'status': 'active', 'priority': priority},
          f"Count all records with status active and priority {priority}."),
     )
+    if triple:
+        specs = tuple(('triple_' + op, op, {'status': 'active', 'region': region, 'priority': priority},
+                       f'{verb} with status active, region {region} and priority {priority}.')
+                      for op, verb in [('sum', 'Sum qty across records'), ('count', 'Count records')])
     items = []
     for family, op, criteria, prompt in specs:
         tid = 'px-' + family

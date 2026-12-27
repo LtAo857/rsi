@@ -42,6 +42,7 @@ class SearchSettings:
     select_best: bool = False
     elite_count: int = 0
     adaptive_focus: bool = False
+    auto_difficulty: bool = False
     deduplicate: bool = False
 
     def __post_init__(self):

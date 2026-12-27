@@ -468,6 +468,65 @@ class LifecycleTests(unittest.TestCase):
         self.assertIn('Improve how inputs', (Path(result['audit']) / 'proposal.txt').read_text())
         self.assertTrue(result['accepted'])
 
+    def test_curriculum_requires_consecutive_mastery_and_caps_levels(self):
+        from kernel.curriculum import advance
+        stages = ('advanced', 'compound')
+        progress = {}
+        for i, scores in enumerate([[1], [1, .94], [1], [.95], [1], [1], [1], [1]]):
+            progress = advance(progress, i, 'v', 'v', scores, stages)
+            self.assertEqual(progress['level'], [0, 0, 0, 1, 1, 2, 2, 2][i])
+        self.assertEqual(advance({}, 0, 'v', 'other', [1], stages)['streak'], 0)
+        self.assertEqual(advance(dict(streak=1, active='v', round=0), 2, 'v', 'v', [1], stages)['level'], 0)
+
+    def test_curriculum_survives_restart_and_leaves_validation_unchanged(self):
+        self.engine = Engine(self.engine.root, self.engine.command, trials=1, auto_difficulty=True)
+        rows = self.run_rounds(4)
+        self.assertEqual(rows[-1]['difficulty']['next_stages'], ['advanced'])
+        self.engine = Engine(self.engine.root, self.engine.command, trials=1, auto_difficulty=True)
+        row = self.run_rounds(1)[0]
+        evaluation = json.loads((Path(row['audit'])/'base-meta-0.tasks.json').read_text())
+        self.assertEqual(evaluation['boundaries'], [12, 18])
+        self.assertEqual(row['difficulty']['stages'], ['advanced'])
+        current = self.engine.version(self.engine.state()['active'])
+        self.assertEqual(len(self.engine.score(current, 77, heldout=True)['traces']), 12)
+        from kernel.curriculum import score_trial
+        self.assertEqual(score_trial(self.engine, current, 77, ('advanced', 'compound'))['boundaries'], [12, 18, 24])
+
+    def test_curriculum_datadesk_profiles_and_old_success_guard(self):
+        from kernel.curriculum import ladder, score_trial
+        class Offline(Engine):
+            def datadesk_session(self, root, question, data_dir):
+                return dict(stop_reason='answer', answer='invalid', history=[])
+        for size, count in [('compact', 14), ('full', 24), ('hard', 14), ('messy', 9),
+                            ('pagination', 10), ('pagination_extended', 8)]:
+            engine = Offline(self.engine.root.parent / size, benchmark='datadesk', datadesk_size=size,
+                             task_command=['unused'])
+            data = score_trial(engine, None, 91, ladder('datadesk', size))
+            self.assertEqual(len(data['traces']), count)
+        self.engine.stages = ('advanced',)
+        for label, hits in [('base', [True, False, False]), ('new', [False, True, True])]:
+            data = stamp(dict(seed=1, stages=['advanced'], boundaries=[1, 3], score=sum(hits)/3,
+                              traces=[dict(task={'id': i}, ok=ok) for i, ok in enumerate(hits)]))
+            (self.engine.root / f'{label}-0.tasks.json').write_text(json.dumps(data))
+        self.assertFalse(self.engine.accept_trials([[2/3, 1]], [[1/3, 1]], self.engine.root, 'new', 'base'))
+
+    def test_compound_answers_reproducible_with_strict_threshold(self):
+        from kernel.curriculum import compound_tasks
+        cases = compound_tasks(123)
+        self.assertEqual(cases, compound_tasks(123))
+        self.assertNotEqual(cases, compound_tasks(124))
+        self.assertEqual(len(cases), 6)
+        for task, expected in cases:
+            data = json.loads(task['observation'])
+            rows = [r for r in data['rows'] if r['value'] > data['threshold']]
+            values = sorted(r['value'] for r in rows)
+            if task['operation'] == 'median_above':
+                middle = (values[(len(values)-1)//2] + values[len(values)//2])/2
+                self.assertEqual(expected, middle)
+            else:
+                self.assertEqual(expected, max(sum(r['weight']*r['value'] for r in rows
+                                                   if r['group'] == g) for g in 'abc'))
+
     def test_different_gains_cannot_publish(self):
         from unittest.mock import patch
         from kernel.search import gain_reasons

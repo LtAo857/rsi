@@ -19,6 +19,7 @@ import time
 import uuid
 
 from .backends import ModelUnavailable
+from .curriculum import advance, ladder, score_trial
 from .portfolio import elites, snapshot, merge_plan, materialize
 from .evidence import fingerprint, stamp, verified_pairs
 from .execution import CallLimit, run_bounded
@@ -60,6 +61,7 @@ class Engine:
         self.command = command
         self.timeout = timeout
         self.search = SearchSettings(**settings)
+        self.stages = ()
         runtime_path = self.root / 'runtime.json'
         saved = json.loads(runtime_path.read_text()) if runtime_path.exists() else None
         saved_fixed = saved.get('fixed_policy', False) if saved else False
@@ -337,6 +339,7 @@ class Engine:
             failed = state["active"]
             state.pop('elites', None)
             state.pop('elite_parent', None)
+            state.pop('curriculum', None)
             state.update(active=previous, previous=None)
             self._commit_state(state, dict(type="rollback", failed=failed, active=previous, reason=str(error)))
         return state
@@ -438,7 +441,7 @@ class Engine:
             if self.search.cache_baseline and label == 'base-meta':
                 # Initial baseline only: confirmation and candidate trials stay fresh.
                 # Hash the environment, never write its credential values to disk.
-                context = [identity(root), self.benchmark, self.datadesk_size, self.host_sandbox,
+                context = [identity(root), self.stages, self.benchmark, self.datadesk_size, self.host_sandbox,
                            self.search.semantic_reviewer, data_seed, self.command,
                            self.task_command, self.timeout, sys.version,
                            sorted(os.environ.items()),
@@ -457,7 +460,7 @@ class Engine:
                     continue
             usage_path = self.root / 'usage.json'
             usage_before = json.loads(usage_path.read_text()) if usage_path.exists() else {'tokens':0, 'unknown_tokens':0}
-            evaluation = first if i == 0 and first is not None else self.score(root, data_seed)
+            evaluation = first if i == 0 and first is not None else score_trial(self, root, data_seed, self.stages)
             if evaluation.get('seed', data_seed) != data_seed or (i == 0 and first is not None and 'seed' not in first):
                 raise ValueError('evaluation seed does not match scheduled trial')
             evaluation = stamp(dict(evaluation, seed=data_seed))
@@ -541,6 +544,16 @@ class Engine:
                 return set()
             if not pairs or left['seed'] in seen:
                 return set()
+            if self.stages:
+                ends = left.get('boundaries')
+                if (left.get('stages') != list(self.stages) or not isinstance(ends, list)
+                        or len(ends) != len(self.stages)+1 or ends[-1] != len(pairs)
+                        or any(type(end) is not int or end <= 0 for end in ends)
+                        or any(a >= b for a, b in zip(ends, ends[1:]))):
+                    return set()
+                # New challenges may not compensate for losing previously solved tasks.
+                if any(a < b for a, b in pairs[:ends[-2]]):
+                    return set()
             seen.add(left['seed'])
             task_pairs.extend(pairs)
         # A deletion must preserve every observed success, even when a
@@ -557,8 +570,11 @@ class Engine:
     def score(self, root, seed, heldout=False):
         if self.benchmark == 'datadesk':
             return self.score_datadesk(root, seed, heldout)
+        return self.score_cases(root, tasks(seed, suite=self.benchmark))
+
+    def score_cases(self, root, cases):
         rows = []
-        for task, expected in tasks(seed, suite=self.benchmark):
+        for task, expected in cases:
             try:
                 answer = self.call(root, "solve", task=task)
                 success = (isinstance(answer, (int, float)) and not isinstance(answer, bool)
@@ -570,12 +586,12 @@ class Engine:
                 rows.append({"task": task, "ok": False, "error": str(error)[-1000:]})
         return {"score": sum(row["ok"] for row in rows) / len(rows), "traces": rows}
 
-    def score_datadesk(self, root, seed, heldout=False):
+    def score_datadesk(self, root, seed, heldout=False, *, extra_only=False):
         if not self.task_command:
             raise ModelUnavailable('DataDesk requires a task model backend')
         if self.datadesk_size in ('pagination', 'pagination_extended'):
             return self.score_pagination(root, seed, heldout)
-        if self.datadesk_size == 'messy':
+        if self.datadesk_size == 'messy' and not extra_only:
             return self.score_messy(root, seed, heldout)
         with tempfile.TemporaryDirectory(prefix='rsi-datadesk-') as directory:
             directory = Path(directory)
@@ -589,7 +605,10 @@ class Engine:
             if self.datadesk_size == 'full':
                 plan = ([(f,2) for f in EVOLVE] + [(f,5) for f in HELDOUT_ONLY] if heldout
                         else [(f,3) for f in EVOLVE])
-            ids = make_split(directory, 'evaluation', 'd', plan, seed, hashes)
+            if extra_only:
+                families = HARD_EXTRA
+                plan = [(family, 1) for family in families]
+            ids = make_split(directory, 'evaluation', 'dx' if extra_only else 'd', plan, seed, hashes)
             metadata = json.loads((directory / 'tasks/evaluation.json').read_text())
             rows = []
             for tid in ids:
@@ -608,11 +627,11 @@ class Engine:
                     'split':'heldout' if heldout else 'search', 'seed':seed, 'families':families,
                     'size':self.datadesk_size}))
 
-    def score_pagination(self, root, seed, heldout=False):
+    def score_pagination(self, root, seed, heldout=False, *, maker=None):
         # Same task families in both splits, disjoint data by fixed seed offset.
         data_seed = seed + 1000000007 if heldout else seed
         rows = []
-        maker = (make_extended_pagination_tasks if self.datadesk_size == 'pagination_extended'
+        maker = maker or (make_extended_pagination_tasks if self.datadesk_size == 'pagination_extended'
                  else make_pagination_tasks)
         with tempfile.TemporaryDirectory(prefix='rsi-pages-') as directory:
             for item in maker(Path(directory), data_seed):
@@ -733,6 +752,9 @@ class Engine:
         number = state["round"]
         audit = self.root / "rounds" / f"{number:04d}-{uuid.uuid4().hex[:8]}"
         audit.mkdir(parents=True)
+        stages = ladder(self.benchmark, self.datadesk_size)
+        progress = state.get('curriculum', {})
+        self.stages = stages[:progress.get('level', 0)] if self.search.auto_difficulty else ()
         seed_round = number + state.get('seed_offset', 0)
         old_trials = self.trials(current, audit, "base-meta", seed_round)
         old = json.loads((audit / 'base-meta-0.tasks.json').read_text())
@@ -764,6 +786,8 @@ class Engine:
         if self.fixed_policy:
             evidence['search'].update(target='agent', fixed_policy=True)
             evidence['failures'] = [item for item in failures if item['kind'] != 'repair_failure']
+        if self.search.auto_difficulty:
+            evidence['search']['stages'] = list(self.stages)
         strategy = self.analyze(current, evidence)
         if strategy is not None:
             evidence['strategy'] = strategy
@@ -812,7 +836,7 @@ class Engine:
         (audit / "proposal.txt").write_text(prompt)
         atomic_json(audit / "evidence.json", evidence)
         record = {"type": "round", "round": number, "parent": state["active"],
-                  "experiment_id": fingerprint([seed_round, self.command, self.task_command, self.timeout,
+                  "experiment_id": fingerprint([seed_round, self.stages, self.command, self.task_command, self.timeout,
                                                 vars(self.search), identity(SOURCE / 'kernel')]),
                   "fixed_policy": self.fixed_policy, "problems": sorted(problems),
                   "planner_version": state["active"], "accepted": False,
@@ -821,7 +845,7 @@ class Engine:
                   "workspace": "git-worktree" if self.search.worktrees else "copy",
                   "trials": {"baseline": old_trials}}
         order = list(FOCUSES)
-        record['focus_context'] = fingerprint([self.benchmark, self.datadesk_size, self.command,
+        record['focus_context'] = fingerprint([self.benchmark, self.datadesk_size, self.stages, self.command,
                                                self.task_command, evidence['search']['prune'], self.fixed_policy])
         if self.search.adaptive_focus:
             schedule = focus_schedule(self.recent_history(None), problems, record['focus_context'], number)
@@ -1036,6 +1060,12 @@ class Engine:
             state['elite_parent'] = state['active']
             state['elites'] = [dict(audit=str(audit), attempt=a['attempt'], source_id=a['source_id'])
                                for a in chosen if a['source_id'] != state['active']]
+        if self.search.auto_difficulty:
+            progress = advance(progress, number, record['parent'], state['active'],
+                               [r[0] for r in old_trials], stages)
+            state['curriculum'] = progress
+            record['difficulty'] = {'stages': list(self.stages), 'streak': progress['streak'],
+                                    'next_stages': list(stages[:progress['level']])}
         state["round"] += 1
         record['costs'] = token_breakdown(usage_start, read_usage(self.root / 'usage.json'))
         self._commit_state(state, record)
@@ -1135,6 +1165,7 @@ class Engine:
             return {"active": version_id, "previous": state.get("previous"), "changed": False}
         state.pop('elites', None)
         state.pop('elite_parent', None)
+        state.pop('curriculum', None)
         state.update(previous=old_active, active=version_id)
         self._commit_state(state, dict(type="manual_rollback", failed=old_active, active=version_id))
         return {"active": version_id, "previous": old_active, "changed": True}

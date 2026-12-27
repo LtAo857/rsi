@@ -56,10 +56,15 @@ def render(summary):
         reason = '、'.join(row['gains'].get('shared', [])) or row['reason'] or row['stage']
         scores = ' / '.join(percent(n) for n in row['candidate']) if row['candidate'] else '—'
         files = text('、'.join(row['changed'])) or '无文件变更'
-        rows.append(f"""<tr><td>{text(row['round'])}</td><td><code>{before} → {after}</code></td>
+        schedule = row.get('focus_schedule') or {}
+        order = ' → '.join(schedule.get('order', [])[:row.get('coded_attempt_count', 0)])
+        focus = f'<p>候选方向　{text(order)}</p>' if order else ''
+        stages = (row.get('difficulty') or {}).get('stages', [])
+        level = f" · L{len(stages)}" if row.get('difficulty') else ''
+        rows.append(f"""<tr><td>{text(row['round'])}{level}</td><td><code>{before} → {after}</code></td>
 <td>{scores}</td><td>{text(row['costs'].get('total_tokens'))}</td>
 <td><details><summary>{'已激活' if row['accepted'] else '未激活'}</summary>
-<p>{text(reason)}</p>{files}</details></td></tr>""")
+<p>{text(reason)}</p>{files}{focus}</details></td></tr>""")
     return f"""<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>RSI 进化报告</title><style>
@@ -75,7 +80,7 @@ summary{{cursor:pointer;color:#097969}}p,td{{overflow-wrap:anywhere}}details{{ma
 <h1>进化实验报告</h1>当前版本 <code>{text(summary['active'][:12])}</code></header>
 <section>{stats}</section><main><h2>每轮初评基线</h2>
 <b style="color:#097969">● 任务能力</b>　<b style="color:#a64d20">● 修复能力</b>
-{chart(rounds)}各轮使用不同输入。趋势仅供诊断，独立验证增益来自 validate。</main>
+{chart(rounds)}各轮使用不同输入，L 表示追加难度层数，跨层分数不能直接比较。趋势仅供诊断，独立验证增益来自 validate。</main>
 <article><div><h2>基线诊断次数</h2>{bars(summary['baseline_diagnostic_counts'])}</div>
 <div><h2>未激活轮次的原因</h2>{bars(summary['rejected_reasons'])}</div></article>
 <main><h2>版本沿革</h2><table><thead><tr><th>轮次</th><th>父版本 → 结果</th>

@@ -66,6 +66,8 @@ def summarize_state(state_dir):
                 regressions += int(any(min(c[0]-b[0], c[1]-b[1]) < 0 for c, b in zip(scores, baseline)))
         rounds.append({
             "attempt_count": len(candidates),
+            "coded_attempt_count": sum(a.get("focus") != "merge" for a in candidates),
+            "difficulty": row.get("difficulty"),
             "focus": row.get('focus'), "focus_schedule": row.get('focus_schedule'),
             "parent": row.get('parent'), "active": row.get('active'),
             "costs": row.get('costs', {}), "gains": row.get('gains', {}),
@@ -145,6 +147,7 @@ def summarize_state(state_dir):
             "gain_per_million_round_tokens": gain * 1_000_000 / round_tokens if gain is not None and round_tokens else None,
         },
         "initial": initial,
+        "curriculum": state.get("curriculum"),
         "origin": state.get('origin'),
         "qualified_candidates": [
             dict(round=r['round'], attempt=a['attempt'], source=a['source_id'], selected=a['accepted'],

@@ -19,7 +19,7 @@ import time
 import uuid
 
 from .backends import ModelUnavailable
-from .evidence import stamp, verified_pairs
+from .evidence import fingerprint, stamp, verified_pairs
 from .execution import CallLimit, run_bounded
 from .search import (TraceFailure, SearchSettings, FOCUSES, candidate_rank, experiment_memory, gain_reasons, inspect_trace, patch_stats,
                      review_proposal, candidate_workspace)
@@ -205,14 +205,14 @@ class Engine:
             raise ValueError('task model prompt exceeds 100KB')
         logs = self.root / 'model-calls'
         logs.mkdir(exist_ok=True)
-        fingerprint = identity(root)
+        original_id = identity(root)
         try:
             role = 'diagnosis' if command is not None else 'task'
             output = self._metered_code(role, root, json.dumps(messages, ensure_ascii=False),
                                logs / (uuid.uuid4().hex + '.log'), command=command or self.task_command)
         except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
             raise ModelUnavailable('model unavailable: ' + str(error)) from error
-        if identity(root) != fingerprint:
+        if identity(root) != original_id:
             raise RuntimeError('task model adapter modified generation source')
         responses = []
         for line in output.splitlines():
@@ -570,6 +570,7 @@ class Engine:
                 item = metadata[tid]
                 task = {'kind':'datadesk', 'id':tid, 'question':item['question'], 'type':item['type']}
                 try:
+                    task['input_id'] = identity(directory / 'tasks/evaluation' / tid)
                     session = self.datadesk_session(root, item['question'], directory / 'tasks/evaluation' / tid)
                     ok = session['stop_reason'] == 'answer' and check_answer(tid, item['type'], session['answer'], hashes[tid])
                     rows.append({'task':task, 'ok':ok, **session})
@@ -591,6 +592,7 @@ class Engine:
             for item in maker(Path(directory), data_seed):
                 task = {key:item[key] for key in ('id','question','type')}
                 task['kind'] = 'datadesk'
+                task['input_id'] = identity(Path(item['directory']))
                 try:
                     session = self.datadesk_session(root,item['question'],item['directory'])
                     ok = session['stop_reason']=='answer' and check_answer(item['id'],item['type'],session['answer'],item['digest'])
@@ -611,6 +613,7 @@ class Engine:
             for item in make_messy_tasks(Path(directory), data_seed):
                 task = {key: item[key] for key in ('id', 'question', 'type')}
                 task['kind'] = 'datadesk'
+                task['input_id'] = identity(Path(item['directory']))
                 try:
                     session = self.datadesk_session(root, item['question'], item['directory'])
                     ok = session['stop_reason'] == 'answer' and check_answer(item['id'], item['type'], session['answer'], item['digest'])
@@ -781,6 +784,8 @@ class Engine:
         (audit / "proposal.txt").write_text(prompt)
         atomic_json(audit / "evidence.json", evidence)
         record = {"type": "round", "round": number, "parent": state["active"],
+                  "experiment_id": fingerprint([self.command, self.task_command, self.timeout,
+                                                vars(self.search), identity(SOURCE / 'kernel')]),
                   "fixed_policy": self.fixed_policy, "problems": sorted(problems),
                   "planner_version": state["active"], "accepted": False,
                   "baseline": [sum(r[0] for r in old_trials) / len(old_trials), old_meta],
@@ -851,13 +856,13 @@ class Engine:
                         with tempfile.TemporaryDirectory(prefix="rsi-review-") as directory:
                             review_root = Path(directory) / "source"
                             shutil.copytree(candidate, review_root)
-                            fingerprint = identity(review_root)
+                            original_id = identity(review_root)
                             review_prompt = json.dumps({"instruction": "Review evidence and patch. Return one JSON line with approved (boolean) and reason. Do not modify files.",
                                                         "evidence": evidence, "proposal": proposal,
                                                         "patch": patch_text})
                             output = self._metered_code("review", review_root, review_prompt, attempt_audit / "reviewer.log",
                                                command=self.search.reviewer)
-                            if identity(review_root) != fingerprint:
+                            if identity(review_root) != original_id:
                                 raise ValueError("reviewer modified source")
                             verdicts = []
                             for line in output.splitlines():

@@ -8,7 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from kernel.evidence import stamp
+from kernel.evidence import fingerprint, stamp
 
 from kernel.engine import Engine, SOURCE, identity, manifest
 
@@ -172,8 +172,10 @@ class LifecycleTests(unittest.TestCase):
         other = root.parent / 'other'
         shutil.copytree(root, other)
         def evaluate(path, score, seed, version=active):
-            (path / 'evaluation.json').write_text(json.dumps({'active': version, 'evaluation':
-                {'score': score, 'split': 'heldout', 'seed': seed, 'traces': [{}]}}))
+            data = stamp(dict(score=score, split='heldout', seed=seed,
+                              traces=[dict(task={'id': i}, ok=i < score * 4) for i in range(4)]))
+            (path / 'evaluation.json').write_text(json.dumps({'active': version, 'evaluation': data,
+                                                             'task_model_id': fingerprint(None)}))
         evaluate(root, .5, 1)
         for version, seed, expected in [('stale', 1, None), (active, 2, None), (active, 1, .25)]:
             evaluate(other, .75, seed, version)
@@ -246,6 +248,25 @@ class LifecycleTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'history conflicts'):
             self.engine.initialize()
         self.assertEqual(path.read_text(), 'unexpected\n')
+
+    def test_compare_rejects_different_models_tasks_and_graders(self):
+        from kernel.reporting import compare_states
+        def make(name, model, task, grader):
+            path = self.engine.root / name
+            path.mkdir(exist_ok=True)
+            (path / 'state.json').write_text(json.dumps(dict(active=name)))
+            (path / 'runtime.json').write_text(json.dumps(dict(task_command=[model])))
+            data = stamp(dict(seed=12, split='heldout', score=1, traces=[dict(task={'id': task}, ok=True)]))
+            data['grader_id'] = grader
+            (path / 'evaluation.json').write_text(json.dumps(dict(active=name, evaluation=data,
+                                                                  task_model_id=fingerprint([model]))))
+            return path
+        a = make('a', 'model1', 1, 'v1')
+        for model, task, grader in [('model2', 1, 'v1'), ('model1', 2, 'v1'), ('model1', 1, 'v2')]:
+            result = compare_states(a, make('b', model, task, grader))['comparison']
+            self.assertEqual(result['same_runtime'], model == 'model1')
+            self.assertFalse(result['matched_evaluation'])
+            self.assertIsNone(result['score_delta'])
 
     def test_different_gains_cannot_publish(self):
         from unittest.mock import patch

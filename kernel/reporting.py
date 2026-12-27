@@ -1,6 +1,7 @@
 """Read-only experiment reporting, state aggregation, and cross-state comparison."""
 
 from collections import Counter
+from .evidence import fingerprint, task_id
 import json
 from pathlib import Path
 
@@ -89,7 +90,14 @@ def summarize_state(state_dir):
     eval_summary = None
     if isinstance(evaluation, dict) and isinstance(evaluation.get("evaluation"), dict):
         inner = evaluation["evaluation"]
+        try:
+            inputs = task_id(inner)
+        except (KeyError, TypeError):
+            inputs = None
         eval_summary = {
+            "task_id": inputs if inputs == inner.get('task_id') else None,
+            "grader_id": inner.get('grader_id'),
+            "task_model_id": evaluation.get('task_model_id'),
             "active": evaluation.get("active"),
             "score": inner.get("score"),
             "split": inner.get("split"),
@@ -135,6 +143,8 @@ def summarize_state(state_dir):
             "validated_task_gain": gain,
             "gain_per_million_round_tokens": gain * 1_000_000 / round_tokens if gain is not None and round_tokens else None,
         },
+        "initial": initial,
+        "experiment_ids": [row.get('experiment_id') for row in history if row.get('type') == 'round'],
         "state_dir": str(root),
         "active": state.get("active"),
         "previous": state.get("previous"),
@@ -145,6 +155,7 @@ def summarize_state(state_dir):
             "datadesk_size": runtime.get("datadesk_size", "compact"),
             "host_sandbox": runtime.get("host_sandbox", "none"),
             "has_task_command": bool(runtime.get("task_command")),
+            "task_model_id": fingerprint(runtime.get('task_command')),
             "fixed_policy": runtime.get("fixed_policy", False),
         },
         "usage": usage,
@@ -165,7 +176,11 @@ def compare_states(state_a, state_b):
                 or ev['seed'] is None or ev['split'] is None):
             return None
         runtime = summary['runtime']
-        return (runtime['benchmark'], runtime['datadesk_size'], ev['seed'], ev['split'], ev['tasks'])
+        if (not ev['tasks'] or not ev['task_id'] or not ev['grader_id']
+                or ev['task_model_id'] != runtime['task_model_id']):
+            return None
+        return (runtime['benchmark'], runtime['datadesk_size'], runtime['host_sandbox'],
+                ev['seed'], ev['split'], ev['tasks'], ev['task_id'], ev['grader_id'], ev['task_model_id'])
     key = evaluation_key(left)
     matched = key is not None and key == evaluation_key(right)
     score_delta = (right['latest_evaluation']['score'] - left['latest_evaluation']['score']
@@ -186,6 +201,9 @@ def compare_states(state_a, state_b):
             "rounds_delta": right["rounds_completed"] - left["rounds_completed"],
             "accepted_rounds_delta": right["accepted_rounds"] - left["accepted_rounds"],
             "matched_evaluation": matched,
+            "matched_experiment": bool(matched and left['initial'] and left['initial'] == right['initial']
+                                       and left['experiment_ids'] and all(left['experiment_ids'])
+                                       and left['experiment_ids'] == right['experiment_ids']),
             "score_delta": score_delta,
             "calls_delta": right_usage.get("calls", 0) - left_usage.get("calls", 0),
             "tokens_delta": tokens_delta,

@@ -242,7 +242,10 @@ def main():
             result = {'active':state['active'], 'evaluation':engine.score(
                 engine.version(state['active']), args.seed, heldout=args.split == 'heldout')}
             from .engine import atomic_json
+            from .evidence import fingerprint, stamp
             result['evaluation'].update(seed=args.seed, split=args.split)
+            result['evaluation'] = stamp(result['evaluation'])
+            result['task_model_id'] = fingerprint(engine.task_command)
             atomic_json(engine.root / 'evaluation.json', result)
         elif args.action == "heldout":
             # Heldout results are not added to the proposal history.

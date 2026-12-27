@@ -99,6 +99,10 @@ def main():
         command_parser.add_argument('--analysis-backend', choices=['deepseek','codex'], help='可选独立失败分析模型；假设不作为评分真值')
         command_parser.add_argument('--analysis-model', default='')
     sub.add_parser("status", help="查看版本与改进历史")
+    branch = sub.add_parser('branch', help='以通过复评的择优候选创建独立实验状态')
+    branch.add_argument('round', type=int)
+    branch.add_argument('attempt', type=int)
+    branch.add_argument('destination')
     sub.add_parser("versions", help="列出已发布版本及其完整性校验状态")
     diff_cmd = sub.add_parser("diff", help="只读查看两个已发布版本之间的源码差异（默认初始版本到当前版本）")
     diff_cmd.add_argument("left", nargs="?", help="基准版本 ID（默认初始版本）")
@@ -261,6 +265,11 @@ def main():
                 engine.version(state["active"]), seed=982451653, heldout=True)}
             from .engine import atomic_json
             atomic_json(engine.root / "heldout.json", result)
+        elif args.action == 'branch':
+            try:
+                result = engine.branch(args.round, args.attempt, args.destination)
+            except (ValueError, OSError) as error:
+                parser.error(str(error))
         elif args.action == "versions":
             result = engine.list_versions()
         elif args.action == "diff":

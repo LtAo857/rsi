@@ -728,7 +728,8 @@ class Engine:
         number = state["round"]
         audit = self.root / "rounds" / f"{number:04d}-{uuid.uuid4().hex[:8]}"
         audit.mkdir(parents=True)
-        old_trials = self.trials(current, audit, "base-meta", number)
+        seed_round = number + state.get('seed_offset', 0)
+        old_trials = self.trials(current, audit, "base-meta", seed_round)
         old = json.loads((audit / 'base-meta-0.tasks.json').read_text())
         old_meta = sum(row[1] for row in old_trials) / len(old_trials)
         base_evaluations = [json.loads((audit / f'base-meta-{i}.tasks.json').read_text())
@@ -806,7 +807,7 @@ class Engine:
         (audit / "proposal.txt").write_text(prompt)
         atomic_json(audit / "evidence.json", evidence)
         record = {"type": "round", "round": number, "parent": state["active"],
-                  "experiment_id": fingerprint([self.command, self.task_command, self.timeout,
+                  "experiment_id": fingerprint([seed_round, self.command, self.task_command, self.timeout,
                                                 vars(self.search), identity(SOURCE / 'kernel')]),
                   "fixed_policy": self.fixed_policy, "problems": sorted(problems),
                   "planner_version": state["active"], "accepted": False,
@@ -919,7 +920,7 @@ class Engine:
                                                  if before.get(p) != after.get(p)]
                     attempt_record['stage'] = 'candidate_evaluation'
                     new_trials, paired_base = self.paired_batches(
-                        current, candidate, audit, attempt_audit, number, old_trials)
+                        current, candidate, audit, attempt_audit, seed_round, old_trials)
                     new = json.loads((attempt_audit / 'candidate-meta-0.tasks.json').read_text())
                     attempt_record["candidate"] = [sum(r[d] for r in new_trials) / len(new_trials) for d in range(2)]
                     attempt_record["trials"] = {"candidate": new_trials, "baseline": paired_base}
@@ -931,7 +932,7 @@ class Engine:
                     if initial:
                         attempt_record['stage'] = 'confirmation'
                         confirm, base_confirm = self.paired_batches(
-                            current, candidate, attempt_audit, attempt_audit, number, [], confirmation=True)
+                            current, candidate, attempt_audit, attempt_audit, seed_round, [], confirmation=True)
                         attempt_record["trials"].update(confirmation=confirm, baseline_confirmation=base_confirm)
                         attempt_record["confirmation"] = [sum(r[d] for r in confirm) / len(confirm) for d in range(2)]
                         repeated = self.trial_reasons(confirm, base_confirm, attempt_audit,
@@ -988,6 +989,43 @@ class Engine:
         record['costs'] = token_breakdown(usage_start, read_usage(self.root / 'usage.json'))
         self._commit_state(state, record)
         return record
+
+    def branch(self, round_number, attempt_number, destination):
+        """Fork a qualified candidate into a new state, leaving the parent unchanged."""
+        state = self.state()
+        record = next((r for r in self.recent_history(None) if r['type'] == 'round'
+                       and r['round'] == round_number), None)
+        attempts = record.get('attempts', []) if record else []
+        arm = next((a for a in attempts if a['attempt'] == attempt_number), None)
+        if not arm or not arm.get('qualified') or not arm.get('gains', {}).get('shared'):
+            raise ValueError('branch requires a confirmed --select-best candidate')
+        audit = Path(record['audit'])
+        source = audit / f'attempt-{attempt_number}' / 'candidate'
+        if (audit.parent != self.root / 'rounds' or not source.is_dir()
+                or source.resolve() != source or identity(source) != arm['source_id']):
+            raise ValueError('candidate snapshot missing or changed')
+        self.validate_tree(source)
+        self.health(source)
+        dest = Path(destination).resolve()
+        if dest.exists() or self.root in dest.parents:
+            raise ValueError('choose a new directory outside the parent state')
+        dest.mkdir(mode=0o700)
+        child = Engine(dest, task_command=self.task_command, benchmark=self.benchmark,
+                       datadesk_size=self.datadesk_size, fixed_policy=self.fixed_policy,
+                       host_sandbox=self.host_sandbox)
+        origin = {'round': round_number, 'attempt': attempt_number,
+                  'parent': record['parent'], 'source': arm['source_id']}
+        with child.lock():
+            runtime = self.root / 'runtime.json'
+            if runtime.exists():
+                atomic_json(dest / 'runtime.json', json.loads(runtime.read_text()))
+            version = child.publish(source)
+            if version != arm['source_id'] or identity(child.version(version)) != version:
+                raise ValueError('candidate changed during branch creation')
+            child_state = dict(active=version, previous=None, round=0, origin=origin,
+                               seed_offset=state.get('seed_offset', 0) + round_number + 1)
+            child._commit_state(child_state, dict(type='initialized', active=version, origin=origin))
+        return child_state
 
     def list_versions(self):
         """Return all published versions with integrity status (read-only)."""

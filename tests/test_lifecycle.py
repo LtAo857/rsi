@@ -321,6 +321,30 @@ class LifecycleTests(unittest.TestCase):
         self.assertTrue(edits[0]['proposed_effect'])
         self.assertFalse(related_edits(history, {'other_problem'}))
 
+    def test_branch_can_continue_unselected_candidate_without_overwriting_parent(self):
+        from kernel.reporting import summarize_state
+        self.engine = Engine(self.engine.root, self.engine.command, trials=1, candidates=2, select_best=True)
+        row = self.run_rounds(1)[0]
+        state = self.engine.state()
+        dest = self.engine.root.parent / 'branch'
+        with self.assertRaises(ValueError):
+            self.engine.branch(0, 99, dest)
+        self.assertEqual(len(summarize_state(self.engine.root)['qualified_candidates']), 2)
+        branch = self.engine.branch(0, 1, dest)
+        self.assertEqual(branch['active'], row['attempts'][1]['source_id'])
+        with self.assertRaises(ValueError):
+            self.engine.branch(0, 1, dest)
+        child = Engine(dest, self.engine.command, trials=1)
+        with contextlib.redirect_stdout(io.StringIO()):
+            result = child.run(1)[0]
+        def seed(r):
+            return json.loads((Path(r['audit']) / 'base-meta-0.tasks.json').read_text())['seed']
+        self.assertNotEqual(seed(result), seed(row))
+        self.assertEqual(state, self.engine.state())
+        (Path(row['audit']) / 'attempt-1/candidate/agent/solver.py').write_text('changed')
+        with self.assertRaisesRegex(ValueError, 'snapshot'):
+            self.engine.branch(0, 1, dest.parent / 'tampered')
+
     def test_different_gains_cannot_publish(self):
         from unittest.mock import patch
         from kernel.search import gain_reasons

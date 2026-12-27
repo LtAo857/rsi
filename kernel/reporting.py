@@ -144,6 +144,12 @@ def summarize_state(state_dir):
             "gain_per_million_round_tokens": gain * 1_000_000 / round_tokens if gain is not None and round_tokens else None,
         },
         "initial": initial,
+        "origin": state.get('origin'),
+        "qualified_candidates": [
+            dict(round=r['round'], attempt=a['attempt'], source=a['source_id'], selected=a['accepted'],
+                 rank=a.get('rank'), gains=a['gains']['shared'])
+            for r in history if r.get('type') == 'round' for a in r.get('attempts', [])
+            if a.get('qualified') and a.get('source_id') and a.get('gains', {}).get('shared')],
         "experiment_ids": [row.get('experiment_id') for row in history if row.get('type') == 'round'],
         "state_dir": str(root),
         "active": state.get("active"),

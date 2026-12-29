@@ -13,6 +13,8 @@ from .pagination_tasks import make_extended_pagination_tasks
 def ladder(benchmark, size):
     if benchmark == 'basic':
         return ('advanced', 'compound')
+    if benchmark == 'engineering':
+        return ('stress',)
     if benchmark == 'advanced':
         return ('compound',)
     return {'compact': ('hard_sql', 'messy'), 'full': ('hard_sql', 'messy'),
@@ -69,6 +71,9 @@ def score_trial(engine, root, seed, stages):
             cases = [(t, y) for t, y in tasks(extra_seed, suite='advanced')
                      if t['operation'] not in ('sum', 'count', 'mean')]
             extra = engine.score_cases(root, cases)
+        elif stage == 'stress':
+            from .engineering import cases as engineering_cases
+            extra = engine.score_cases(root, engineering_cases(extra_seed, stress=True))
         elif stage == 'compound':
             extra = engine.score_cases(root, compound_tasks(extra_seed))
         elif stage == 'hard_sql':

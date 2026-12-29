@@ -12,7 +12,7 @@ def fingerprint(value):
 
 def grader_id():
     root = Path(__file__).parent
-    names = ('engine', 'evaluation', 'curriculum', 'datadesk', 'datadesk_tasks', 'pagination_tasks', 'messy_tasks')
+    names = ('engine', 'evaluation', 'engineering', 'curriculum', 'datadesk', 'datadesk_tasks', 'pagination_tasks', 'messy_tasks')
     return fingerprint({name: (root / (name + '.py')).read_text() for name in names})
 
 

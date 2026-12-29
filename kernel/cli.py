@@ -51,8 +51,8 @@ def main():
     run.add_argument('--elite-count', type=int, default=0, help='保留 2 至 candidates 个精英（含主线），自动择优、续跑和尝试一次合并')
     run.add_argument('--select-best', action='store_true', help='评完预算内各候选后择优，可能增加调用')
     run.add_argument('--candidates', type=int, default=1, help='单轮复用基线最多尝试的候选数（1–5，默认 1）')
-    run.add_argument('--benchmark', choices=['basic', 'advanced', 'datadesk'],
-                     help='评测套件；datadesk 使用 CSV/SQL 多轮任务模型，选择后锁定')
+    run.add_argument('--benchmark', choices=['basic', 'advanced', 'engineering', 'datadesk'],
+                     help='engineering 为有状态编程题；datadesk 使用 CSV/SQL 多轮任务模型，选择后锁定')
     run.add_argument('--datadesk-size', choices=['compact', 'full', 'hard', 'messy', 'pagination', 'pagination_extended'], help='compact/full/hard/messy 数据分析；pagination / pagination_extended 为 CSV-only 多页读取，选择后锁定')
     run.add_argument('--noise-floor', type=float, default=.01, help='最小有效分数提升')
     run.add_argument('--regression-tolerance', type=float, default=0.0, help='可选配对置信下界容忍，默认逐 trial 不退步')
@@ -82,7 +82,7 @@ def main():
     solve.add_argument('--max-tokens', type=int)
     solve.add_argument('--max-cost', type=float)
     evaluate = sub.add_parser('evaluate', help='运行当前版本的任务评测，不参与搜索')
-    evaluate.add_argument('--benchmark', choices=['basic', 'advanced', 'datadesk'])
+    evaluate.add_argument('--benchmark', choices=['basic', 'advanced', 'engineering', 'datadesk'])
     evaluate.add_argument('--datadesk-size', choices=['compact', 'full', 'hard', 'messy', 'pagination', 'pagination_extended'])
     evaluate.add_argument('--split', choices=['search', 'heldout'], default='search')
     evaluate.add_argument('--seed', type=int, default=982451653)

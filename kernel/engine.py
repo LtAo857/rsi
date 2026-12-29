@@ -86,7 +86,7 @@ class Engine:
                     trusted_adapter(adapter,SOURCE)
         saved_benchmark = saved.get('benchmark', 'basic') if saved else 'basic'
         self.benchmark = benchmark or saved_benchmark
-        if self.benchmark not in ('basic', 'advanced', 'datadesk'):
+        if self.benchmark not in ('basic', 'advanced', 'engineering', 'datadesk'):
             raise ValueError('unknown benchmark suite')
         saved_size = saved.get('datadesk_size', 'compact') if saved else 'compact'
         self.datadesk_size = datadesk_size or saved_size
@@ -570,6 +570,9 @@ class Engine:
     def score(self, root, seed, heldout=False):
         if self.benchmark == 'datadesk':
             return self.score_datadesk(root, seed, heldout)
+        if self.benchmark == 'engineering':
+            from .engineering import cases
+            return self.score_cases(root, tasks(seed, count=4) + cases(seed, heldout))
         return self.score_cases(root, tasks(seed, suite=self.benchmark))
 
     def score_cases(self, root, cases):
@@ -692,7 +695,7 @@ class Engine:
     def meta_probe(self, root, audit, label, case_index=0):
         # Exercise the generation's own policy on a separate code-repair task.
         # Scoring is done here, not by the candidate or the coding model.
-        suite = 'advanced' if self.benchmark == 'datadesk' else self.benchmark
+        suite = 'advanced' if self.benchmark in ('datadesk', 'engineering') else self.benchmark
         factory = confirmation_case if label.startswith(('base-confirm-meta-', 'confirm-meta-')) else repair_case
         return self.repair_probe(root, audit, label, factory(suite, case_index))
 

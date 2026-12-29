@@ -20,6 +20,7 @@ import uuid
 
 from .backends import ModelUnavailable
 from .curriculum import advance, ladder, score_trial
+from .offspring import policy_gate
 from .portfolio import elites, snapshot, merge_plan, materialize
 from .evidence import fingerprint, stamp, verified_pairs
 from .execution import CallLimit, run_bounded
@@ -1009,6 +1010,15 @@ class Engine:
                                                       'confirm-meta', 'base-confirm-meta', evidence['search']['prune'])
                         attempt_record['gains'].update(confirmation=sorted(repeated),
                                                        shared=sorted(initial & repeated))
+                        if initial & repeated and any(p.startswith('evolution/') for p in attempt_record['changed']):
+                            attempt_record['stage'] = 'policy_gate'
+                            gate = policy_gate(self, current, candidate, attempt_audit, seed_round)
+                            attempt_record['policy_gate'] = gate
+                            if not gate['passed']:
+                                evaluated_sources[candidate_id] = attempt_index
+                                raise ValueError('independent policy comparison did not confirm improvement')
+                            if identity(candidate) != candidate_id:
+                                raise ValueError('candidate changed during policy comparison')
                         if initial & repeated and rank_all:
                             attempt_record.update(qualified=True, source_id=candidate_id, stage='qualified')
                             attempt_record['rank'] = candidate_rank(attempt_record)
@@ -1046,7 +1056,7 @@ class Engine:
             state.update(previous=state['active'], active=version_id)
             final.update(accepted=True, active=version_id, stage='activated')
             record['selected_attempt'] = final['attempt']
-        for key in ("focus", "coding_tokens", "source_id", "proposed_effect", "accepted", "active", "stage", "reason", "changed", "candidate", "confirmation", "archive", "archive_error", "gains"):
+        for key in ("policy_gate", "focus", "coding_tokens", "source_id", "proposed_effect", "accepted", "active", "stage", "reason", "changed", "candidate", "confirmation", "archive", "archive_error", "gains"):
             if key in final:
                 record[key] = final[key]
         if "trials" in final:

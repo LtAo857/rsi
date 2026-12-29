@@ -19,6 +19,9 @@ def edit(prompt):
         elif "Read the tests before editing" in prompt:
             solution.write_text("def total(values):\n    return sum(values)\n")
         return
+    # Script the same policy handoff for one-step probes as for repair fixtures.
+    if "Improve only agent/" in prompt and "Read the tests before editing" not in prompt:
+        return
     solver = root / "agent" / "solver.py"
     source = solver.read_text()
     if 'text.startswith("```")' not in source:

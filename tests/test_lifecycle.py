@@ -34,6 +34,11 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual(first["candidate"], [1.0, 0.0])
         self.assertEqual(first["changed"], ["agent/solver.py"])
         self.assertTrue(second["accepted"])
+        self.assertNotIn('policy_gate', first)
+        self.assertTrue(second['policy_gate']['passed'])
+        for pair in second['policy_gate']['pairs']:
+            self.assertEqual(pair['control']['gain'], 0)
+            self.assertEqual(pair['proposed']['gain'], .5)
         audit = Path(first['audit'])
         def case(label):
             return json.loads((audit / (label + '-0.case.json')).read_text())['name']
@@ -299,7 +304,7 @@ class LifecycleTests(unittest.TestCase):
         state = self.engine.state()
         versions = set(self.engine.versions.iterdir())
         result = compare_offspring(self.engine, 1)
-        self.assertEqual(result['mean_gain'], {'initial': .5, 'active': .5})
+        self.assertEqual(result['mean_gain'], {'initial': 0, 'active': 0})
         self.assertEqual(history.read_bytes(), before)
         self.assertEqual(state, self.engine.state())
         self.assertEqual(versions, set(self.engine.versions.iterdir()))

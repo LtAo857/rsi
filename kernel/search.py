@@ -130,7 +130,12 @@ def candidate_rank(attempt):
     def gain(dimension):
         return min(statistics.mean(c[dimension] - b[dimension] for c, b in zip(trials[new], trials[old]))
                    for new, old in [('candidate', 'baseline'), ('confirmation', 'baseline_confirmation')])
-    return (gain(0), gain(1), 'cost' in attempt['gains']['shared'], -attempt.get('attempt', 0))
+    gate = attempt.get('policy_gate', {})
+    pairs = gate.get('pairs', [])
+    quality = min((r['proposed']['gain'] for r in pairs), default=0)
+    rate = gate.get('net_correct_per_1k_tokens', {}).get('proposed')
+    return (gain(0), gain(1), 'cost' in attempt['gains']['shared'], quality,
+            rate or 0, -attempt.get('attempt', 0))
 
 
 def focus_reward(attempt):
@@ -140,7 +145,7 @@ def focus_reward(attempt):
     shared = attempt.get('gains', {}).get('shared', [])
     if not shared:
         return 0.0
-    task, repair, _, _ = candidate_rank(attempt)
+    task, repair = candidate_rank(attempt)[:2]
     return min(1.0, .2 + .4 * max(0, task if 'task' in shared else 0)
                + .3 * max(0, repair if 'repair' in shared else 0) + .1 * ('cost' in shared))
 

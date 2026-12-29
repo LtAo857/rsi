@@ -518,9 +518,9 @@ class Engine:
             count = min(limit, count * 2)
 
     def accept_trials(self, *args, **kwargs):
-        return bool(self.trial_reasons(*args, **kwargs))
+        return bool(self.trial_reasons(*args, **kwargs) - {'policy_trial'})
 
-    def trial_reasons(self, candidate, baseline, audit, new_label, old_label, pruning=False, baseline_audit=None):
+    def trial_reasons(self, candidate, baseline, audit, new_label, old_label, pruning=False, baseline_audit=None, policy_only=False):
         base_dir = baseline_audit or audit
         def costs(label, directory):
             paths = [directory / f'{label}-{i}.cost.json' for i in range(len(candidate))]
@@ -561,12 +561,17 @@ class Engine:
         # different question improves or ordinary trials allow some noise.
         if pruning and any(c < b for c, b in task_pairs):
             return set()
-        return gain_reasons(candidate, baseline, self.search.noise_floor, pruning,
+        reasons = gain_reasons(candidate, baseline, self.search.noise_floor, pruning,
                               regression_tolerance=self.search.regression_tolerance,
                               candidate_costs=candidate_costs,
                               baseline_costs=baseline_costs,
                               cost_band=self.search.cost_band,
                               task_pairs=task_pairs)
+        # A pure planner edit can preserve all ordinary results. Only a successful
+        # independent gate can convert this provisional tie into a publishable gain.
+        if policy_only and candidate == baseline and all(a == b for a, b in task_pairs):
+            reasons.add('policy_trial')
+        return reasons
 
     def score(self, root, seed, heldout=False):
         if self.benchmark == 'datadesk':
@@ -803,7 +808,9 @@ class Engine:
                 findings = failure.get('trace', {}).get('diagnostics', {}).get('findings', [])
                 problems.update([item['kind'] for item in findings] or [failure['kind']])
         evidence['related_edits'] = related_edits(self.recent_history(None), problems)
-        goal = ("Improve this system's task solver AND its self-improvement policy. "
+        goal = ("Improve the solver, the self-improvement policy, or both. "
+                "Edit evolution/ only if it can independently produce better agent edits or "
+                "equally effective edits with fewer tokens on two fresh paired trials. "
                 "Only agent/ and evolution/ may change. Preserve solve(task) and "
                 "build_prompt(evidence, goal). Do not access the supervisor, its state, "
                 "benchmarks or answers. The next generation will use YOUR updated "
@@ -996,9 +1003,10 @@ class Engine:
                     attempt_record["candidate"] = [sum(r[d] for r in new_trials) / len(new_trials) for d in range(2)]
                     attempt_record["trials"] = {"candidate": new_trials, "baseline": paired_base}
                     atomic_json(attempt_audit / "evaluation.json", new)
+                    policy_only = bool(attempt_record['changed']) and all(p.startswith('evolution/') for p in attempt_record['changed'])
                     initial = self.trial_reasons(new_trials, paired_base, attempt_audit,
                                                  'candidate-meta', 'base-meta', evidence['search']['prune'],
-                                                 baseline_audit=audit)
+                                                 baseline_audit=audit, policy_only=policy_only)
                     attempt_record['gains'] = {'initial': sorted(initial)}
                     if initial:
                         attempt_record['stage'] = 'confirmation'
@@ -1007,22 +1015,27 @@ class Engine:
                         attempt_record["trials"].update(confirmation=confirm, baseline_confirmation=base_confirm)
                         attempt_record["confirmation"] = [sum(r[d] for r in confirm) / len(confirm) for d in range(2)]
                         repeated = self.trial_reasons(confirm, base_confirm, attempt_audit,
-                                                      'confirm-meta', 'base-confirm-meta', evidence['search']['prune'])
+                                                      'confirm-meta', 'base-confirm-meta', evidence['search']['prune'],
+                                                      policy_only=policy_only)
+                        shared = initial & repeated
                         attempt_record['gains'].update(confirmation=sorted(repeated),
-                                                       shared=sorted(initial & repeated))
-                        if initial & repeated and any(p.startswith('evolution/') for p in attempt_record['changed']):
+                                                       shared=sorted(shared - {'policy_trial'}))
+                        if shared and any(p.startswith('evolution/') for p in attempt_record['changed']):
                             attempt_record['stage'] = 'policy_gate'
                             gate = policy_gate(self, current, candidate, attempt_audit, seed_round)
                             attempt_record['policy_gate'] = gate
                             if not gate['passed']:
                                 evaluated_sources[candidate_id] = attempt_index
                                 raise ValueError('independent policy comparison did not confirm improvement')
+                            if 'policy_trial' in shared:
+                                shared = (shared - {'policy_trial'}) | {gate['reason']}
+                                attempt_record['gains']['shared'] = sorted(shared)
                             if identity(candidate) != candidate_id:
                                 raise ValueError('candidate changed during policy comparison')
-                        if initial & repeated and rank_all:
+                        if shared and rank_all:
                             attempt_record.update(qualified=True, source_id=candidate_id, stage='qualified')
                             attempt_record['rank'] = candidate_rank(attempt_record)
-                        elif initial & repeated:
+                        elif shared:
                             version_id = self.publish(candidate)
                             # Activation readiness is checked from the published generation.
                             self.health(self.version(version_id))

@@ -20,11 +20,39 @@ def compare_offspring(engine, seeds):
     arms = [('initial', None), ('active', engine.version(active))]
     initial, rows = _pairs(engine, arms, audit, seeds, 2 * 10**12, heldout=True)
     report = {'initial': initial, 'active': active, 'pairs': rows, 'audit': str(audit),
+              'net_correct_per_1k_tokens': {k: efficiency(rows, k) for k, _ in arms},
               'mean_gain': {label: sum(r[label]['gain'] for r in rows) / seeds for label, _ in arms},
               'scope': 'One-step edits on a common starting solver. Shared baseline costs excluded from arms.'}
     atomic_json(audit / 'result.json', report)
     atomic_json(engine.root / 'offspring.json', report)
     return report
+
+
+def efficiency(rows, label):
+    """Pool counts before division. Unknown or unmetered calls cannot win on cost."""
+    results = [row[label] for row in rows]
+    costs = [r['costs']['total_tokens'] for r in results]
+    if not costs or any(type(n) is not int or n <= 0 for n in costs):
+        return None
+    net = sum(r.get('improved', 0) - r.get('regressed', 0) for r in results)
+    return 1000 * net / sum(costs)
+
+
+def policy_gain(rows, noise_floor, cost_band):
+    if len(rows) != 2 or any(
+            row.get('lost_vs_control') != 0 or row['proposed']['regressed']
+            or row['proposed']['gain'] <= 0 for row in rows):
+        return None
+    if all(r['proposed']['gain'] - r['control']['gain'] > noise_floor for r in rows):
+        return 'policy_gain'
+    for row in rows:
+        old, new = row['control'], row['proposed']
+        if old['score'] != new['score'] or any(efficiency([row], k) is None for k in ('control', 'proposed')):
+            return None
+        before, after = old['costs']['total_tokens'], new['costs']['total_tokens']
+        if (before - after) / before <= cost_band:
+            return None
+    return 'policy_efficiency'
 
 
 def policy_gate(engine, current, candidate, audit, number):
@@ -33,12 +61,9 @@ def policy_gate(engine, current, candidate, audit, number):
     folder.mkdir()
     arms = [('control', current), ('proposed', candidate)]
     initial, rows = _pairs(engine, arms, folder, 2, 3 * 10**12 + number * 4, heldout=False)
-    passed = all(
-        row.get('lost_vs_control') == 0 and row['proposed']['regressed'] == 0
-        and row['proposed']['gain'] > 0
-        and row['proposed']['gain'] - row['control']['gain'] > engine.search.noise_floor
-        for row in rows)
-    result = dict(base=initial, passed=passed, pairs=rows)
+    reason = policy_gain(rows, engine.search.noise_floor, engine.search.cost_band)
+    result = dict(base=initial, passed=bool(reason), reason=reason, pairs=rows,
+                  net_correct_per_1k_tokens={k: efficiency(rows, k) for k, _ in arms})
     atomic_json(folder / 'result.json', result)
     return result
 
